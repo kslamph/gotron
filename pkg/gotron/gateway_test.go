@@ -116,6 +116,10 @@ func TestGatewayListenersAndInProcess(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	// StartBlock 0 is live-only: wait until the server has subscribed.
+	if _, err := sub.Header(); err != nil {
+		t.Fatal(err)
+	}
 	admin := v1.NewAdminServiceClient(main)
 	mineResp, err := admin.Mine(ctx, &v1.MineRequest{Blocks: 1})
 	if err != nil || mineResp.GetHeight() != 1 {
