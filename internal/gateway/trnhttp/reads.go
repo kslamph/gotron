@@ -28,6 +28,10 @@ func (c *req) marshalMsg(w http.ResponseWriter, msg proto.Message) {
 func (c *req) dispatch(w http.ResponseWriter) {
 	ctx := c.r.Context()
 	b := c.h.b
+	if _, builder := builderEndpoints[c.endpoint]; c.solid && (builder || fullNodeOnly[c.endpoint]) {
+		c.unknownEndpoint(w)
+		return
+	}
 	switch c.endpoint {
 	// --- node & chain -------------------------------------------------
 	case "getnodeinfo":
@@ -499,8 +503,12 @@ func (c *req) dispatch(w http.ResponseWriter) {
 		if c.serveRoute(w) {
 			return
 		}
-		writePlain(w, http.StatusNotFound, tronjson.ErrorJSON("unknown endpoint: "+c.endpoint))
+		c.unknownEndpoint(w)
 	}
+}
+
+func (c *req) unknownEndpoint(w http.ResponseWriter) {
+	writePlain(w, http.StatusNotFound, tronjson.ErrorJSON("unknown endpoint: "+c.endpoint))
 }
 
 func (c *req) marshalBlock(w http.ResponseWriter, blk *core.Block) {

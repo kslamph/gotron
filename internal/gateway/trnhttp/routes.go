@@ -18,23 +18,37 @@ import (
 	"github.com/kslamph/gotron/pkg/tron"
 )
 
-// fullNodeOnly are the routes java-tron does not serve under /walletsolidity.
+// fullNodeOnly are the routes java-tron does not serve under /walletsolidity,
+// besides the transaction builders (none of which it serves there).
 var fullNodeOnly = map[string]bool{
-	"getaccountbalance":         true,
-	"validateaddress":           true,
-	"getassetissuebyaccount":    true,
-	"getpaginatedproposallist":  true,
-	"getmemofee":                true,
-	"gettransactionreceiptbyid": true,
+	"listnodes":                  true,
+	"getchainparameters":         true,
+	"getsignweight":              true,
+	"gettransactionsignweight":   true,
+	"getapprovedlist":            true,
+	"gettransactionapprovedlist": true,
+	"getaccountresource":         true,
+	"getaccountnet":              true,
+	"getaccountbalance":          true,
+	"getcontract":                true,
+	"getcontractinfo":            true,
+	"listproposals":              true,
+	"getproposalbyid":            true,
+	"getpaginatedproposallist":   true,
+	"deploycontract":             true,
+	"triggersmartcontract":       true,
+	"broadcasttransaction":       true,
+	"broadcasthex":               true,
+	"validateaddress":            true,
+	"getassetissuebyaccount":     true,
+	"getmemofee":                 true,
+	"gettransactionreceiptbyid":  true,
 }
 
 // pageLimitMax is java-tron's WITNESS_/PROPOSAL_COUNT_LIMIT_MAX.
 const pageLimitMax = 1000
 
 func (c *req) serveRoute(w http.ResponseWriter) bool {
-	if c.solid && fullNodeOnly[c.endpoint] {
-		return false
-	}
 	switch c.endpoint {
 	case "getaccountbalance":
 		c.accountBalance(w)
