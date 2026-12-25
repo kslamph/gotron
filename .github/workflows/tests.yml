@@ -1,0 +1,39 @@
+name: tests
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      id-token: write # Codecov upload via OIDC
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-go@v7
+        with:
+          go-version-file: go.mod
+          cache-dependency-path: |
+            go.sum
+            e2e/go.sum
+      - name: Test with coverage
+        run: |
+          # pb/ is generated code and stays out of the coverage denominator.
+          pkgs=$(go list ./... | grep -v '/pb/')
+          cpkg=$(echo "$pkgs" | paste -sd,)
+          go test -covermode=atomic -coverprofile=coverage.txt -coverpkg="$cpkg" $pkgs
+      - run: go test -race ./...
+      - name: End-to-end tests
+        working-directory: e2e
+        run: go test ./...
+      - uses: codecov/codecov-action@v7
+        with:
+          use_oidc: true
+          files: coverage.txt

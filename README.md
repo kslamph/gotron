@@ -1,5 +1,11 @@
 # gotron
 
+[![Go Reference](https://pkg.go.dev/badge/github.com/kslamph/gotron.svg)](https://pkg.go.dev/github.com/kslamph/gotron)
+[![codecov](https://codecov.io/gh/kslamph/gotron/branch/main/graph/badge.svg)](https://codecov.io/gh/kslamph/gotron)
+[![tests](https://github.com/kslamph/gotron/actions/workflows/tests.yml/badge.svg?branch=main)](https://github.com/kslamph/gotron/actions/workflows/tests.yml)
+[![checks](https://github.com/kslamph/gotron/actions/workflows/checks.yml/badge.svg?branch=main)](https://github.com/kslamph/gotron/actions/workflows/checks.yml)
+[![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](./LICENSE)
+
 A TRON node in Go, shipped as a single binary and an embeddable library: run a
 local devnet, fork a live network, or follow one over P2P.
 

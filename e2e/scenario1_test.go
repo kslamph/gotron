@@ -5,8 +5,8 @@ import (
 	"time"
 
 	tronlib "github.com/kslamph/tronlib/v2"
-	tronrpc "github.com/kslamph/tronlib/v2/rpc"
 	tronapi "github.com/kslamph/tronlib/v2/pb/api"
+	tronrpc "github.com/kslamph/tronlib/v2/rpc"
 )
 
 // Scenario 1 — tronlib v2 core account flows on devnet: TRX transfer to a

@@ -1,15 +1,17 @@
-name: ci
+name: checks
 
 on:
   push:
+    branches: [main]
   pull_request:
+  workflow_dispatch:
 
 permissions:
   contents: read
 
 jobs:
-  test:
-    runs-on: ubuntu-latest # linux/amd64
+  checks:
+    runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7
       - uses: actions/setup-go@v7
@@ -18,9 +20,11 @@ jobs:
           cache-dependency-path: |
             go.sum
             e2e/go.sum
+      - name: gofmt
+        run: |
+          out=$(gofmt -l .)
+          if [ -n "$out" ]; then echo "$out"; exit 1; fi
       - run: go vet ./...
-      - run: go test ./...
-      - run: go test -race ./...
-      - name: Compile e2e module
+      - name: Vet e2e module
         working-directory: e2e
-        run: go test -run '^$' ./...
+        run: go vet ./...
