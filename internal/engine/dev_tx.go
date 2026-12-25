@@ -185,15 +185,11 @@ func (d *DevBackend) permission(owner tron.Address, id int32, t core.Transaction
 	return p, nil
 }
 
-// inspect recovers the signers and permission of tx.
+// inspect recovers the signers and permission of tx's single contract.
 func (d *DevBackend) inspect(ctx context.Context, tx *core.Transaction) (signing, *signingError, error) {
 	var out signing
 	var fail *signingError
-	contracts := tx.GetRawData().GetContract()
-	if len(contracts) != 1 {
-		return out, nil, backend.Errorf(backend.ErrInvalidTransaction, "want exactly one contract")
-	}
-	c := contracts[0]
+	c := tx.GetRawData().GetContract()[0]
 	msg, err := c.GetParameter().UnmarshalNew()
 	if err != nil {
 		return out, nil, backend.Errorf(backend.ErrInvalidTransaction, "contract parameter: %v", err)
@@ -219,8 +215,56 @@ func extention(tx *core.Transaction) *api.TransactionExtention {
 	}
 }
 
+const noContract = "Invalid transaction: no valid contract"
+
+// contractCountMessage is java-tron's CONTRACT_SIZE_NOT_EQUAL_TO_ONE.
+func contractCountMessage(n int) string {
+	return fmt.Sprintf("Invalid transaction: contract size should be exactly 1, this is extend feature ,actual :%d", n)
+}
+
+// signWeightWithoutContract answers a transaction of n != 1 contracts in the
+// order of java-tron's Wallet.getTransactionSignWeight.
+func signWeightWithoutContract(tx *core.Transaction, n int) *api.TransactionSignWeight {
+	out := &api.TransactionSignWeight{Result: &api.TransactionSignWeight_Result{
+		Code: api.TransactionSignWeight_Result_OTHER_ERROR,
+	}}
+	if n > 1 {
+		out.Result.Message = contractCountMessage(n)
+		return out
+	}
+	if len(tx.GetSignature()) > maxSignatures {
+		out.Result.Message = "too many signatures"
+		return out
+	}
+	if size, bad := badSignatureSize(tx); bad {
+		out.Result.Code = api.TransactionSignWeight_Result_SIGNATURE_FORMAT_ERROR
+		out.Result.Message = fmt.Sprintf("Signature size is %d", size)
+		return out
+	}
+	out.Transaction = extention(tx)
+	out.Result.Message = noContract
+	return out
+}
+
+// badSignatureSize returns the size of the first signature java-tron's query
+// APIs reject for its length.
+func badSignatureSize(tx *core.Transaction) (int, bool) {
+	for _, sig := range tx.GetSignature() {
+		if len(sig) < 65 || len(sig) > 68 {
+			return len(sig), true
+		}
+	}
+	return 0, false
+}
+
 // GetTransactionSignWeight reports the signed weight against the threshold.
 func (d *DevBackend) GetTransactionSignWeight(ctx context.Context, tx *core.Transaction) (*api.TransactionSignWeight, error) {
+	if err := ctx.Err(); err != nil {
+		return nil, err
+	}
+	if n := len(tx.GetRawData().GetContract()); n != 1 {
+		return signWeightWithoutContract(tx, n), nil
+	}
 	s, fail, err := d.inspect(ctx, tx)
 	if err != nil {
 		return nil, err
@@ -266,25 +310,26 @@ func (d *DevBackend) GetTransactionApprovedList(ctx context.Context, tx *core.Tr
 	if err := ctx.Err(); err != nil {
 		return nil, err
 	}
-	if len(tx.GetRawData().GetContract()) != 1 {
-		return nil, backend.Errorf(backend.ErrInvalidTransaction, "want exactly one contract")
-	}
 	out := &api.TransactionApprovedList{Result: &api.TransactionApprovedList_Result{}}
 	reject := func(f *listFailure) (*api.TransactionApprovedList, error) {
 		out.Result.Code, out.Result.Message = f.code, f.message
 		return out, nil
 	}
-	sigs := tx.GetSignature()
-	if len(sigs) > maxSignatures {
+	n := len(tx.GetRawData().GetContract())
+	if n > 1 {
+		return reject(&listFailure{api.TransactionApprovedList_Result_OTHER_ERROR, contractCountMessage(n)})
+	}
+	if len(tx.GetSignature()) > maxSignatures {
 		return reject(&listFailure{api.TransactionApprovedList_Result_OTHER_ERROR, "too many signatures"})
 	}
-	for _, sig := range sigs {
-		if len(sig) < 65 || len(sig) > 68 {
-			return reject(&listFailure{api.TransactionApprovedList_Result_SIGNATURE_FORMAT_ERROR,
-				fmt.Sprintf("Signature size is %d", len(sig))})
-		}
+	if size, bad := badSignatureSize(tx); bad {
+		return reject(&listFailure{api.TransactionApprovedList_Result_SIGNATURE_FORMAT_ERROR,
+			fmt.Sprintf("Signature size is %d", size)})
 	}
 	out.Transaction = extention(tx)
+	if n == 0 {
+		return reject(&listFailure{api.TransactionApprovedList_Result_OTHER_ERROR, noContract})
+	}
 	signers, fail, err := d.approvers(ctx, tx)
 	if err != nil {
 		return nil, err

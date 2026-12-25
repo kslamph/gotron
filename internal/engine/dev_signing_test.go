@@ -90,3 +90,52 @@ func TestApprovedListChecks(t *testing.T) {
 		}
 	}
 }
+
+// java-tron answers a transaction without exactly one contract in-band.
+func TestSigningContractCount(t *testing.T) {
+	d := newDev(t, DevConfig{})
+	one := transfer(t, d, 1, backend.BuildTxOpts{}).RawData.Contract[0]
+	two := &core.Transaction{RawData: &core.TransactionRaw{Contract: []*core.Transaction_Contract{one, one}}}
+	const (
+		tooMany = "Invalid transaction: contract size should be exactly 1, this is extend feature ,actual :2"
+		none    = "Invalid transaction: no valid contract"
+	)
+	for name, c := range map[string]struct {
+		tx      *core.Transaction
+		format  bool // SIGNATURE_FORMAT_ERROR rather than OTHER_ERROR
+		message string
+		echo    bool // the transaction is returned
+	}{
+		"two contracts":                {two, false, tooMany, false},
+		"two contracts, short":         {&core.Transaction{RawData: two.RawData, Signature: [][]byte{{1}}}, false, tooMany, false},
+		"empty":                        {&core.Transaction{}, false, none, true},
+		"no contract":                  {&core.Transaction{RawData: &core.TransactionRaw{}}, false, none, true},
+		"no contract, six signatures":  {&core.Transaction{Signature: make([][]byte, 6)}, false, "too many signatures", false},
+		"no contract, short signature": {&core.Transaction{Signature: [][]byte{{1}}}, true, "Signature size is 1", false},
+	} {
+		w, err := d.GetTransactionSignWeight(ctx, c.tx)
+		if err != nil {
+			t.Errorf("%s: sign weight: %v", name, err)
+		} else {
+			code := api.TransactionSignWeight_Result_OTHER_ERROR
+			if c.format {
+				code = api.TransactionSignWeight_Result_SIGNATURE_FORMAT_ERROR
+			}
+			if w.GetResult().GetCode() != code || w.GetResult().GetMessage() != c.message || (w.Transaction != nil) != c.echo {
+				t.Errorf("%s: sign weight: %v", name, w)
+			}
+		}
+		l, err := d.GetTransactionApprovedList(ctx, c.tx)
+		if err != nil {
+			t.Errorf("%s: approved list: %v", name, err)
+		} else {
+			code := api.TransactionApprovedList_Result_OTHER_ERROR
+			if c.format {
+				code = api.TransactionApprovedList_Result_SIGNATURE_FORMAT_ERROR
+			}
+			if l.GetResult().GetCode() != code || l.GetResult().GetMessage() != c.message || (l.Transaction != nil) != c.echo {
+				t.Errorf("%s: approved list: %v", name, l)
+			}
+		}
+	}
+}
