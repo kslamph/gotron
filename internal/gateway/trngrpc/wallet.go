@@ -367,7 +367,12 @@ func (s *WalletServer) GetTransactionInfoByBlockNum(ctx context.Context, req *ap
 func (s *WalletServer) GetTransactionSignWeight(ctx context.Context, req *core.Transaction) (*api.TransactionSignWeight, error) {
 	w, err := s.b.GetTransactionSignWeight(ctx, req)
 	if err != nil {
+		// The zero result.code means success, so it must be set.
 		return &api.TransactionSignWeight{
+			Result: &api.TransactionSignWeight_Result{
+				Code:    api.TransactionSignWeight_Result_OTHER_ERROR,
+				Message: status.Convert(backend.GRPCError(err)).Message(),
+			},
 			Transaction: &api.TransactionExtention{Result: backend.ReturnFromError(err)},
 		}, nil
 	}
@@ -380,7 +385,12 @@ func (s *WalletServer) GetTransactionSignWeight(ctx context.Context, req *core.T
 func (s *WalletServer) GetTransactionApprovedList(ctx context.Context, req *core.Transaction) (*api.TransactionApprovedList, error) {
 	l, err := s.b.GetTransactionApprovedList(ctx, req)
 	if err != nil {
+		// The zero result.code means success, so it must be set.
 		return &api.TransactionApprovedList{
+			Result: &api.TransactionApprovedList_Result{
+				Code:    api.TransactionApprovedList_Result_OTHER_ERROR,
+				Message: status.Convert(backend.GRPCError(err)).Message(),
+			},
 			Transaction: &api.TransactionExtention{Result: backend.ReturnFromError(err)},
 		}, nil
 	}
