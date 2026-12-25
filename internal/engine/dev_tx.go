@@ -13,6 +13,7 @@ import (
 	"github.com/kslamph/gotron/pkg/tron"
 
 	"google.golang.org/protobuf/proto"
+	"google.golang.org/protobuf/reflect/protoreflect"
 )
 
 // buildOpts anchors zero fields to the head block and the chain clock.
@@ -342,6 +343,22 @@ func (d *DevBackend) GetTransactionApprovedList(ctx context.Context, tx *core.Tr
 	return out, nil
 }
 
+// ownerAddress reads the contract's owner_address by name, as java-tron does,
+// so it also covers contract types the actuator does not execute.
+func ownerAddress(c *core.Transaction_Contract) (tron.Address, bool) {
+	msg, err := c.GetParameter().UnmarshalNew()
+	if err != nil {
+		return tron.Address{}, false
+	}
+	m := msg.ProtoReflect()
+	f := m.Descriptor().Fields().ByName("owner_address")
+	if f == nil || f.Kind() != protoreflect.BytesKind {
+		return tron.Address{}, false
+	}
+	owner, err := tron.AddressFromBytes(m.Get(f).Bytes())
+	return owner, err == nil
+}
+
 // approvers checks the owner account, its permission and then each signature
 // of tx's single contract. Signature lengths must already be checked.
 func (d *DevBackend) approvers(ctx context.Context, tx *core.Transaction) ([][]byte, *listFailure, error) {
@@ -351,17 +368,13 @@ func (d *DevBackend) approvers(ctx context.Context, tx *core.Transaction) ([][]b
 	const noAccount = "Account does not exist!"
 	c := tx.GetRawData().GetContract()[0]
 	// java-tron reads an undecodable owner as an empty address.
-	msg, err := c.GetParameter().UnmarshalNew()
-	if err != nil {
-		return other(noAccount)
-	}
-	owner, err := actuator.OwnerOfMessage(msg)
-	if err != nil {
+	owner, ok := ownerAddress(c)
+	if !ok {
 		return other(noAccount)
 	}
 	var permission *core.Permission
 	var denied *signingError
-	err = d.locked(ctx, func() error {
+	err := d.locked(ctx, func() error {
 		if d.db.ExportAccountProto(stateAddr(owner)) == nil {
 			denied = &signingError{message: noAccount}
 			return nil

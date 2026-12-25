@@ -10,6 +10,7 @@ import (
 	"github.com/kslamph/gotron/pkg/crypto"
 
 	"google.golang.org/protobuf/proto"
+	"google.golang.org/protobuf/types/known/anypb"
 )
 
 // The cases follow the check order of java-tron's
@@ -136,6 +137,29 @@ func TestSigningContractCount(t *testing.T) {
 			if l.GetResult().GetCode() != code || l.GetResult().GetMessage() != c.message || (l.Transaction != nil) != c.echo {
 				t.Errorf("%s: approved list: %v", name, l)
 			}
+		}
+	}
+}
+
+// An account that never updated its permissions, and a contract type the
+// actuator does not execute.
+func TestApprovedListDefaults(t *testing.T) {
+	d := newDev(t, DevConfig{})
+	brokerage := transfer(t, d, 1, backend.BuildTxOpts{})
+	param, err := anypb.New(&core.UpdateBrokerageContract{OwnerAddress: alice.Address().Bytes(), Brokerage: 10})
+	if err != nil {
+		t.Fatal(err)
+	}
+	brokerage.RawData.Contract[0].Type = core.Transaction_Contract_UpdateBrokerageContract
+	brokerage.RawData.Contract[0].Parameter = param
+	for name, tx := range map[string]*core.Transaction{
+		"default active permission": transfer(t, d, 1, backend.BuildTxOpts{PermissionID: 2}),
+		"update brokerage":          brokerage,
+	} {
+		tx = sign(t, tx, alice)
+		l, err := d.GetTransactionApprovedList(ctx, tx)
+		if err != nil || l.GetResult().GetCode() != api.TransactionApprovedList_Result_SUCCESS || len(l.ApprovedList) != 1 {
+			t.Errorf("%s: %v %v", name, l.GetResult(), err)
 		}
 	}
 }
