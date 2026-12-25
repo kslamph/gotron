@@ -2,6 +2,7 @@ package engine
 
 import (
 	"context"
+	"fmt"
 
 	"github.com/kslamph/gotron/internal/actuator"
 	"github.com/kslamph/gotron/internal/backend"
@@ -178,7 +179,7 @@ func (d *DevBackend) permission(owner tron.Address, id int32, t core.Transaction
 	if p == nil {
 		return bad("permission not found")
 	}
-	if i := int(t) / 8; p.Type != core.Permission_Active || i >= len(p.Operations) || p.Operations[i]&(1<<(int(t)%8)) == 0 {
+	if i := int(t) / 8; p.Type != core.Permission_Active || t < 0 || i >= len(p.Operations) || p.Operations[i]&(1<<(int(t)%8)) == 0 {
 		return bad("permission does not allow " + t.String())
 	}
 	return p, nil
@@ -251,7 +252,16 @@ func (d *DevBackend) GetTransactionSignWeight(ctx context.Context, tx *core.Tran
 	return out, nil
 }
 
-// GetTransactionApprovedList reports the recovered signers.
+// maxSignatures is java-tron's TOTAL_SIGN_NUM default.
+const maxSignatures = 5
+
+type listFailure struct {
+	code    api.TransactionApprovedList_ResultResponseCode
+	message string
+}
+
+// GetTransactionApprovedList reports the recovered signers, checked in the
+// order of java-tron's Wallet.getTransactionApprovedList.
 func (d *DevBackend) GetTransactionApprovedList(ctx context.Context, tx *core.Transaction) (*api.TransactionApprovedList, error) {
 	if err := ctx.Err(); err != nil {
 		return nil, err
@@ -259,21 +269,91 @@ func (d *DevBackend) GetTransactionApprovedList(ctx context.Context, tx *core.Tr
 	if len(tx.GetRawData().GetContract()) != 1 {
 		return nil, backend.Errorf(backend.ErrInvalidTransaction, "want exactly one contract")
 	}
-	out := &api.TransactionApprovedList{
-		Transaction: extention(tx),
-		Result:      &api.TransactionApprovedList_Result{Code: api.TransactionApprovedList_Result_SUCCESS},
-	}
-	signers, fail := recoverSigners(tx)
-	if fail != nil {
-		out.Result.Code = api.TransactionApprovedList_Result_OTHER_ERROR
-		if fail.code == api.TransactionSignWeight_Result_SIGNATURE_FORMAT_ERROR {
-			out.Result.Code = api.TransactionApprovedList_Result_SIGNATURE_FORMAT_ERROR
-		}
-		out.Result.Message = fail.message
+	out := &api.TransactionApprovedList{Result: &api.TransactionApprovedList_Result{}}
+	reject := func(f *listFailure) (*api.TransactionApprovedList, error) {
+		out.Result.Code, out.Result.Message = f.code, f.message
 		return out, nil
 	}
-	for _, a := range signers {
-		out.ApprovedList = append(out.ApprovedList, a.Bytes())
+	sigs := tx.GetSignature()
+	if len(sigs) > maxSignatures {
+		return reject(&listFailure{api.TransactionApprovedList_Result_OTHER_ERROR, "too many signatures"})
 	}
+	for _, sig := range sigs {
+		if len(sig) < 65 || len(sig) > 68 {
+			return reject(&listFailure{api.TransactionApprovedList_Result_SIGNATURE_FORMAT_ERROR,
+				fmt.Sprintf("Signature size is %d", len(sig))})
+		}
+	}
+	out.Transaction = extention(tx)
+	signers, fail, err := d.approvers(ctx, tx)
+	if err != nil {
+		return nil, err
+	}
+	if fail != nil {
+		return reject(fail)
+	}
+	out.ApprovedList = signers
+	out.Result.Code = api.TransactionApprovedList_Result_SUCCESS
 	return out, nil
+}
+
+// approvers checks the owner account, its permission and then each signature
+// of tx's single contract. Signature lengths must already be checked.
+func (d *DevBackend) approvers(ctx context.Context, tx *core.Transaction) ([][]byte, *listFailure, error) {
+	other := func(format string, args ...any) ([][]byte, *listFailure, error) {
+		return nil, &listFailure{api.TransactionApprovedList_Result_OTHER_ERROR, fmt.Sprintf(format, args...)}, nil
+	}
+	const noAccount = "Account does not exist!"
+	c := tx.GetRawData().GetContract()[0]
+	// java-tron reads an undecodable owner as an empty address.
+	msg, err := c.GetParameter().UnmarshalNew()
+	if err != nil {
+		return other(noAccount)
+	}
+	owner, err := actuator.OwnerOfMessage(msg)
+	if err != nil {
+		return other(noAccount)
+	}
+	var permission *core.Permission
+	var denied *signingError
+	err = d.locked(ctx, func() error {
+		if d.db.ExportAccountProto(stateAddr(owner)) == nil {
+			denied = &signingError{message: noAccount}
+			return nil
+		}
+		permission, denied = d.permission(owner, c.GetPermissionId(), c.GetType())
+		return nil
+	})
+	if err != nil {
+		return nil, nil, err
+	}
+	if denied != nil {
+		return other("%s", denied.message)
+	}
+	sigs, keys := tx.GetSignature(), permission.GetKeys()
+	if len(sigs) > len(keys) {
+		return other("Signature count is %d more than key counts of permission : %d", len(sigs), len(keys))
+	}
+	weights := map[string]int64{}
+	for _, k := range keys {
+		weights[string(k.GetAddress())] = k.GetWeight()
+	}
+	hash := tron.Hash(actuator.TxIDOf(tx))
+	seen := map[tron.Address]bool{}
+	var out [][]byte
+	for _, sig := range sigs {
+		a, err := crypto.RecoverAddress(hash, sig[:65])
+		if err != nil {
+			return nil, &listFailure{api.TransactionApprovedList_Result_COMPUTE_ADDRESS_ERROR, "cannot recover signer"}, nil
+		}
+		if weights[string(a.Bytes())] == 0 {
+			return other("%s is not in the permission", a.Base58())
+		}
+		if seen[a] {
+			return other("%s signed twice", a.Base58())
+		}
+		seen[a] = true
+		out = append(out, a.Bytes())
+	}
+	return out, nil, nil
 }

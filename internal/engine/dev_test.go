@@ -401,8 +401,8 @@ func TestSignWeight(t *testing.T) {
 			t.Errorf("%s: %s weight=%d", name, w.Result.Code, w.CurrentWeight)
 		}
 	}
-	l, err := d.GetTransactionApprovedList(ctx, sign(t, tx, bob))
-	if err != nil || len(l.ApprovedList) != 1 || !bytes.Equal(l.ApprovedList[0], bob.Address().Bytes()) {
+	l, err := d.GetTransactionApprovedList(ctx, sign(t, tx, alice))
+	if err != nil || len(l.ApprovedList) != 1 || !bytes.Equal(l.ApprovedList[0], alice.Address().Bytes()) {
 		t.Fatalf("approved %v %v", l, err)
 	}
 }

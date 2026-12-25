@@ -1,0 +1,92 @@
+package engine
+
+import (
+	"bytes"
+	"testing"
+
+	"github.com/kslamph/gotron/internal/backend"
+	"github.com/kslamph/gotron/pb/api"
+	"github.com/kslamph/gotron/pb/core"
+	"github.com/kslamph/gotron/pkg/crypto"
+
+	"google.golang.org/protobuf/proto"
+)
+
+// The cases follow the check order of java-tron's
+// Wallet.getTransactionApprovedList.
+func TestApprovedListChecks(t *testing.T) {
+	d := newDev(t, DevConfig{})
+	carol, dave := testKey(0x33), testKey(0x44)
+	// alice gets a second permission with two keys.
+	ops := make([]byte, 32)
+	ops[0] = 1 << core.Transaction_Contract_TransferContract
+	key := func(k *crypto.PrivateKey) *core.Key { return &core.Key{Address: k.Address().Bytes(), Weight: 1} }
+	mustAccept(t, d, sign(t, build(t, d, core.Transaction_Contract_AccountPermissionUpdateContract,
+		&core.AccountPermissionUpdateContract{
+			OwnerAddress: alice.Address().Bytes(),
+			Owner:        &core.Permission{PermissionName: "owner", Threshold: 1, Keys: []*core.Key{key(alice)}},
+			Actives: []*core.Permission{{Type: core.Permission_Active, PermissionName: "pair",
+				Threshold: 2, Operations: ops, Keys: []*core.Key{key(alice), key(carol)}}},
+		}, backend.BuildTxOpts{}), alice))
+
+	tx := transfer(t, d, 1000, backend.BuildTxOpts{})
+	pair := transfer(t, d, 1000, backend.BuildTxOpts{PermissionID: 2})
+	absent := transfer(t, d, 1000, backend.BuildTxOpts{PermissionID: 7})
+	missing := build(t, d, core.Transaction_Contract_TransferContract, &core.TransferContract{
+		OwnerAddress: dave.Address().Bytes(), ToAddress: bob.Address().Bytes(), Amount: 1,
+	}, backend.BuildTxOpts{})
+	signed := func(tx *core.Transaction, keys ...*crypto.PrivateKey) *core.Transaction {
+		return sign(t, proto.Clone(tx).(*core.Transaction), keys...)
+	}
+	with := func(tx *core.Transaction, sigs ...[]byte) *core.Transaction {
+		tx.Signature = append(tx.Signature, sigs...)
+		return tx
+	}
+	negative := proto.Clone(pair).(*core.Transaction)
+	negative.RawData.Contract[0].Type = -1
+	unrecoverable := make([]byte, 65)
+
+	const (
+		ok      = api.TransactionApprovedList_Result_SUCCESS
+		format  = api.TransactionApprovedList_Result_SIGNATURE_FORMAT_ERROR
+		compute = api.TransactionApprovedList_Result_COMPUTE_ADDRESS_ERROR
+		other   = api.TransactionApprovedList_Result_OTHER_ERROR
+	)
+	for name, c := range map[string]struct {
+		tx   *core.Transaction
+		code api.TransactionApprovedList_ResultResponseCode
+		n    int
+		echo bool // the transaction is returned
+	}{
+		"unsigned":                 {signed(tx), ok, 0, true},
+		"owner":                    {signed(tx, alice), ok, 1, true},
+		"both keys":                {signed(pair, alice, carol), ok, 2, true},
+		"six signatures":           {with(signed(tx), make([][]byte, 6)...), other, 0, false},
+		"short signature":          {with(signed(missing), make([]byte, 64)), format, 0, false},
+		"long signature":           {with(signed(tx), make([]byte, 69)), format, 0, false},
+		"no account":               {signed(missing, dave), other, 0, true},
+		"no account, unsigned":     {signed(missing), other, 0, true},
+		"no account, bad address":  {with(signed(missing), unrecoverable), other, 0, true},
+		"no permission":            {signed(absent, alice), other, 0, true},
+		"negative contract type":   {signed(negative, alice), other, 0, true},
+		"more signatures than key": {with(signed(tx, alice), unrecoverable), other, 0, true},
+		"unrecoverable":            {with(signed(tx), unrecoverable), compute, 0, true},
+		"unrecoverable after key":  {with(signed(pair, alice), unrecoverable), compute, 0, true},
+		"stranger first":           {with(signed(pair, bob), unrecoverable), other, 0, true},
+		"stranger":                 {signed(tx, bob), other, 0, true},
+		"twice":                    {signed(pair, alice, alice), other, 0, true},
+	} {
+		l, err := d.GetTransactionApprovedList(ctx, c.tx)
+		if err != nil {
+			t.Errorf("%s: %v", name, err)
+			continue
+		}
+		if l.GetResult().GetCode() != c.code || len(l.ApprovedList) != c.n || (l.Transaction != nil) != c.echo {
+			t.Errorf("%s: %s %q approved=%d transaction=%t", name, l.GetResult().GetCode(),
+				l.GetResult().GetMessage(), len(l.ApprovedList), l.Transaction != nil)
+		}
+		if name == "owner" && c.n == len(l.ApprovedList) && !bytes.Equal(l.ApprovedList[0], alice.Address().Bytes()) {
+			t.Errorf("%s: approved %x", name, l.ApprovedList[0])
+		}
+	}
+}
