@@ -5,6 +5,7 @@ import (
 	"errors"
 	"math/rand/v2"
 	"net"
+	"net/netip"
 	"sync"
 	"time"
 )
@@ -24,8 +25,11 @@ const (
 	maxRedialGood    = 5 * time.Minute // network or full, once it has gossiped
 	redialJitter     = 0.2             // added on top, never subtracted
 
-	maxDialing    = 4
-	maxCandidates = 4096
+	maxDialing = 4
+	// Run keeps at most this many connections to one host (see hostGroup), so
+	// that a host with many ports cannot take every slot.
+	maxOutboundPerHost = 2 // java-tron's maxConnectionsWithSameIp
+	maxCandidates      = 4096
 )
 
 // candidate is what the dialer remembers about one address.
@@ -35,6 +39,7 @@ type candidate struct {
 	silent int
 	banned int
 	good   bool // has sent inventory and not gone silent since
+	busy   bool // picked by Run and not yet finished or released
 }
 
 type dialer struct {
@@ -57,6 +62,22 @@ func (m *Manager) AddCandidates(addrs ...string) {
 			m.dialer.candidates[a] = new(candidate)
 		}
 	}
+}
+
+// hostGroup is what maxOutboundPerHost counts addr under: the address for
+// IPv4, the /64 for IPv6, since one host usually has all of it, and otherwise
+// the host name as written.
+func hostGroup(addr string) string {
+	host, _, _ := net.SplitHostPort(addr)
+	ip, err := netip.ParseAddr(host)
+	if err != nil {
+		return host
+	}
+	if ip = ip.Unmap(); ip.Is4() {
+		return ip.String()
+	}
+	prefix, _ := ip.Prefix(64) // cannot fail for IPv6
+	return prefix.String()
 }
 
 // backoff is base multiplied by factor for each occurrence after the first,
@@ -117,6 +138,7 @@ func (m *Manager) finished(addr string, err error, gossiped bool) {
 	defer m.dialer.mu.Unlock()
 	c := m.dialer.candidates[addr]
 	d := redialDelay(c, err, gossiped)
+	c.busy = false
 	// Only upwards: several delays sit just above one of java-tron's bans.
 	c.next = time.Now().Add(d + time.Duration(rand.Float64()*redialJitter*float64(d)))
 }
@@ -125,18 +147,26 @@ func (m *Manager) finished(addr string, err error, gossiped bool) {
 func (m *Manager) release(addr string) {
 	m.dialer.mu.Lock()
 	defer m.dialer.mu.Unlock()
-	m.dialer.candidates[addr].next = time.Now().Add(redialDefault)
+	c := m.dialer.candidates[addr]
+	c.next, c.busy = time.Now().Add(redialDefault), false
 }
 
 // pick reserves a random due candidate, preferring those that have gossiped.
+// Hosts already at maxOutboundPerHost are passed over.
 func (m *Manager) pick() (string, bool) {
 	m.dialer.mu.Lock()
 	defer m.dialer.mu.Unlock()
 	now := time.Now()
 	var good, due []string
+	busy := make(map[string]int) // by hostGroup
+	for a, c := range m.dialer.candidates {
+		if c.busy {
+			busy[hostGroup(a)]++
+		}
+	}
 	for a, c := range m.dialer.candidates {
 		switch {
-		case !now.After(c.next):
+		case !now.After(c.next) || len(busy) > 0 && busy[hostGroup(a)] >= maxOutboundPerHost:
 		case c.good:
 			good = append(good, a)
 		default:
@@ -150,7 +180,8 @@ func (m *Manager) pick() (string, bool) {
 		return "", false
 	}
 	a := due[rand.IntN(len(due))]
-	m.dialer.candidates[a].next = now.Add(24 * time.Hour) // until finished or release
+	c := m.dialer.candidates[a]
+	c.next, c.busy = now.Add(24*time.Hour), true // until finished or release
 	return a, true
 }
 
