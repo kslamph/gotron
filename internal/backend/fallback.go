@@ -31,7 +31,8 @@ func WithStorageUpstream(s forkfetch.StorageUpstream) FallbackOption {
 // WithUpstreamFallback decorates a follower Backend. A read that local
 // answers with ErrUnsupportedInFollowerMode or ErrNotFound is asked of the
 // upstream; solid reads go only to upstreamSolidity. Any nil upstream makes
-// the reads it would serve fail with ErrUnsupportedInFollowerMode.
+// the reads it would serve fail with ErrUnsupportedInFollowerMode. While local
+// holds a solid block, BlockByNum with solid=true is ErrNotFound above it.
 // Mode, identity, NodeInfo, ListNodes, broadcast, live streams and Admin are
 // always local: a transaction is never forwarded upstream.
 func WithUpstreamFallback(local Backend, upstream api.WalletClient, upstreamSolidity api.WalletSolidityClient, opts ...FallbackOption) Backend {
@@ -189,6 +190,13 @@ func (f *fallback) NowBlock(ctx context.Context, solid bool) (*core.Block, error
 
 func (f *fallback) BlockByNum(ctx context.Context, num int64, solid bool) (*core.Block, error) {
 	v, err := f.local.BlockByNum(ctx, num, solid)
+	if solid && canFallback(err) {
+		// The solid view ends at local's solid block, as for NowBlock, even
+		// if upstreamSolidity is further along.
+		if b, e := f.local.NowBlock(ctx, true); e == nil && num > b.GetBlockHeader().GetRawData().GetNumber() {
+			return nil, Errorf(ErrNotFound, "block %d is above the solid block", num)
+		}
+	}
 	req := &api.NumberMessage{Num: num}
 	remote := when(f.up != nil, func() (*core.Block, error) {
 		b, err := f.up.GetBlockByNum(ctx, req)

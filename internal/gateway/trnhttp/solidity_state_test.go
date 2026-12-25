@@ -52,6 +52,13 @@ func (c *stateConn) Invoke(_ context.Context, method string, _, reply any, _ ...
 		m = &api.CanWithdrawUnfreezeAmountResponseMessage{Amount: n}
 	case "GetRewardInfo", "GetBrokerageInfo":
 		m = &api.NumberMessage{Num: n}
+	case "GetBlockByNum":
+		m = &core.Block{
+			BlockHeader:  &core.BlockHeader{RawData: &core.BlockHeaderRaw{Number: n}},
+			Transactions: []*core.Transaction{{RawData: &core.TransactionRaw{Timestamp: n}}},
+		}
+	case "GetTransactionInfoByBlockNum":
+		m = &api.TransactionInfoList{TransactionInfo: []*core.TransactionInfo{{BlockNumber: n}}}
 	default:
 		return fmt.Errorf("unexpected call %s", method)
 	}
@@ -191,5 +198,38 @@ func TestSolidityStateWithoutSolidUpstream(t *testing.T) {
 	if len(full.calls) != 0 {
 		slices.Sort(full.calls)
 		t.Errorf("solidity reads reached the full node: %v", slices.Compact(full.calls))
+	}
+}
+
+// Reads by number agree with getnowblock about where the solid view ends, even
+// when the solidity upstream is further along.
+func TestSolidityByNumberAboveLocalSolid(t *testing.T) {
+	const above = 11
+	full, solid := &stateConn{marker: above}, &stateConn{marker: above}
+	local := stateless(t)
+	local.Blocks = []*core.Block{
+		{BlockHeader: &core.BlockHeader{RawData: &core.BlockHeaderRaw{Number: above - 1}}},
+	}
+	local.SolidHeight = above - 1
+	for _, m := range []string{"BlockByNum", "TransactionInfosByBlockNum"} {
+		local.Fail[m] = backend.ErrNotFound
+	}
+	b := backend.WithUpstreamFallback(local, api.NewWalletClient(full), api.NewWalletSolidityClient(solid))
+	h := NewHandler(b)
+	wantJSON(t, h, "GET", "/walletsolidity/getblockbynum?num=11", "", `{}`)
+	wantJSON(t, h, "GET", "/walletsolidity/gettransactioncountbyblocknum?num=11", "", `{"count":0}`)
+	wantJSON(t, h, "GET", "/walletsolidity/gettransactioninfobyblocknum?num=11", "", `{}`)
+
+	ctx := context.Background()
+	s := trngrpc.NewWalletSolidityServer(b)
+	num := &api.NumberMessage{Num: above}
+	if m, err := s.GetBlockByNum(ctx, num); err != nil || proto.Size(m) != 0 {
+		t.Errorf("GetBlockByNum: %v %v", m, err)
+	}
+	if m, err := s.GetTransactionInfoByBlockNum(ctx, num); err != nil || proto.Size(m) != 0 {
+		t.Errorf("GetTransactionInfoByBlockNum: %v %v", m, err)
+	}
+	if len(full.calls)+len(solid.calls) != 0 {
+		t.Errorf("upstream calls: full %v, solidity %v", full.calls, solid.calls)
 	}
 }

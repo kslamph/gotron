@@ -277,6 +277,32 @@ func TestFallbackSolidRouting(t *testing.T) {
 	}
 }
 
+// A height above the local solid block is not solid here, even when the
+// solidity upstream has moved further.
+func TestFallbackSolidBlockByNumAboveLocalSolid(t *testing.T) {
+	ctx := context.Background()
+	head := &fakeConn{}
+	sol := &fakeConn{replies: map[string]proto.Message{"WalletSolidity/GetBlockByNum": block(11)}}
+	local := newLocal(t, nil)
+	local.Blocks = []*core.Block{block(10), block(11), block(12)}
+	local.SolidHeight = 10
+	for _, up := range []api.WalletSolidityClient{api.NewWalletSolidityClient(sol), nil} {
+		b := WithUpstreamFallback(local, api.NewWalletClient(head), up)
+		if _, err := b.BlockByNum(ctx, 11, true); !errors.Is(err, ErrNotFound) || len(sol.calls)+len(head.calls) != 0 {
+			t.Fatal(err, sol.calls, head.calls)
+		}
+	}
+	b := WithUpstreamFallback(local, api.NewWalletClient(head), api.NewWalletSolidityClient(sol))
+	// Older than the window, then no local solid block: both are forwarded.
+	if _, err := b.BlockByNum(ctx, 3, true); err != nil || len(sol.calls) != 1 {
+		t.Fatal(err, sol.calls)
+	}
+	local.SolidHeight = -1
+	if _, err := b.BlockByNum(ctx, 11, true); err != nil || len(sol.calls) != 2 || len(head.calls) != 0 {
+		t.Fatal(err, sol.calls, head.calls)
+	}
+}
+
 func TestFallbackUpstreamFailures(t *testing.T) {
 	ctx := context.Background()
 	local := newLocal(t, ErrUnsupportedInFollowerMode)
