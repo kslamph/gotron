@@ -460,7 +460,7 @@ func (h *Handler) ethGetBlock(ctx context.Context, p params, byHash bool) (json.
 		return nullResult, nil
 	}
 	height := block.GetBlockHeader().GetRawData().GetNumber()
-	infos, err := h.b.TransactionInfosByBlockNum(ctx, height)
+	infos, err := h.b.TransactionInfosByBlockNum(ctx, height, false)
 	if err != nil {
 		return rpcErr(backend.JSONRPCError(err))
 	}
@@ -557,7 +557,7 @@ func (h *Handler) ethGetTransactionByIndex(ctx context.Context, p params, byHash
 		return rpcErr(rpcE)
 	}
 	height := block.GetBlockHeader().GetRawData().GetNumber()
-	infos, err := h.b.TransactionInfosByBlockNum(ctx, height)
+	infos, err := h.b.TransactionInfosByBlockNum(ctx, height, false)
 	if err != nil {
 		return rpcErr(backend.JSONRPCError(err))
 	}
@@ -606,7 +606,7 @@ func (h *Handler) ethGetTransactionReceipt(ctx context.Context, p params) (json.
 		return nullResult, nil
 	}
 	height := block.GetBlockHeader().GetRawData().GetNumber()
-	infos, err := h.b.TransactionInfosByBlockNum(ctx, height)
+	infos, err := h.b.TransactionInfosByBlockNum(ctx, height, false)
 	if err != nil {
 		return rpcErr(backend.JSONRPCError(err))
 	}

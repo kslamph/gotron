@@ -63,12 +63,15 @@ type ChainReader interface {
 	BlocksByRange(ctx context.Context, start, end int64) ([]*core.Block, error)
 	TransactionByID(ctx context.Context, id tron.TxID, solid bool) (*core.Transaction, error)
 	TransactionInfoByID(ctx context.Context, id tron.TxID, solid bool) (*core.TransactionInfo, error)
-	// TransactionInfosByBlockNum has no solid view: a solidity gateway
-	// first checks num with BlockByNum(ctx, num, true).
-	TransactionInfosByBlockNum(ctx context.Context, num int64) ([]*core.TransactionInfo, error)
+	// TransactionInfosByBlockNum with solid=true is for a solidity gateway,
+	// which also checks num with BlockByNum(ctx, num, true): an upstream
+	// may answer a block it does not have with an empty list.
+	TransactionInfosByBlockNum(ctx context.Context, num int64, solid bool) ([]*core.TransactionInfo, error)
 }
 
 // StateReader reads account, resource, contract, asset and governance state.
+// Methods taking solid read the solidified view when it is true; the others
+// have the head view only.
 type StateReader interface {
 	GetAccount(ctx context.Context, addr tron.Address, solid bool) (*core.Account, error)
 	// GetAccountByID looks the account up by the id SetAccountId gave it,
@@ -76,26 +79,26 @@ type StateReader interface {
 	GetAccountByID(ctx context.Context, id []byte, solid bool) (*core.Account, error)
 	GetAccountResource(ctx context.Context, addr tron.Address) (*api.AccountResourceMessage, error)
 	GetAccountNet(ctx context.Context, addr tron.Address) (*api.AccountNetMessage, error)
-	GetDelegatedResourceV2(ctx context.Context, from, to tron.Address) (*api.DelegatedResourceList, error)
-	GetDelegatedResourceAccountIndexV2(ctx context.Context, addr tron.Address) (*core.DelegatedResourceAccountIndex, error)
+	GetDelegatedResourceV2(ctx context.Context, from, to tron.Address, solid bool) (*api.DelegatedResourceList, error)
+	GetDelegatedResourceAccountIndexV2(ctx context.Context, addr tron.Address, solid bool) (*core.DelegatedResourceAccountIndex, error)
 	// GetCanDelegatedMaxSize takes resourceType 0 (bandwidth) or 1 (energy).
-	GetCanDelegatedMaxSize(ctx context.Context, addr tron.Address, resourceType int32) (int64, error)
-	GetAvailableUnfreezeCount(ctx context.Context, addr tron.Address) (int64, error)
-	GetCanWithdrawUnfreezeAmount(ctx context.Context, addr tron.Address, timestampMs int64) (int64, error)
+	GetCanDelegatedMaxSize(ctx context.Context, addr tron.Address, resourceType int32, solid bool) (int64, error)
+	GetAvailableUnfreezeCount(ctx context.Context, addr tron.Address, solid bool) (int64, error)
+	GetCanWithdrawUnfreezeAmount(ctx context.Context, addr tron.Address, timestampMs int64, solid bool) (int64, error)
 	// GetContract returns the deployment record (creation bytecode, ABI).
 	GetContract(ctx context.Context, addr tron.Address) (*core.SmartContract, error)
 	// GetContractInfo adds the runtime code (eth_getCode).
 	GetContractInfo(ctx context.Context, addr tron.Address) (*core.SmartContractDataWrapper, error)
 	GetStorageAt(ctx context.Context, addr tron.Address, slot tron.Hash) (tron.Hash, error)
 	// GetAssetIssueByID takes the decimal TRC-10 token ID.
-	GetAssetIssueByID(ctx context.Context, id string) (*core.AssetIssueContract, error)
-	ListAssetIssues(ctx context.Context) ([]*core.AssetIssueContract, error)
-	ListWitnesses(ctx context.Context) ([]*core.Witness, error)
+	GetAssetIssueByID(ctx context.Context, id string, solid bool) (*core.AssetIssueContract, error)
+	ListAssetIssues(ctx context.Context, solid bool) ([]*core.AssetIssueContract, error)
+	ListWitnesses(ctx context.Context, solid bool) ([]*core.Witness, error)
 	ListProposals(ctx context.Context) ([]*core.Proposal, error)
 	GetProposalByID(ctx context.Context, id int64) (*core.Proposal, error)
-	GetReward(ctx context.Context, addr tron.Address) (int64, error)
+	GetReward(ctx context.Context, addr tron.Address, solid bool) (int64, error)
 	// GetBrokerage returns the witness brokerage percentage.
-	GetBrokerage(ctx context.Context, addr tron.Address) (int64, error)
+	GetBrokerage(ctx context.Context, addr tron.Address, solid bool) (int64, error)
 }
 
 // TxService builds, simulates and inspects transactions.

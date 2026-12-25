@@ -96,28 +96,28 @@ func reads(ctx context.Context, b Backend) map[string]func() error {
 		"BlocksByRange":              func() error { return two(b.BlocksByRange(ctx, 1, 3)) },
 		"TransactionByID":            func() error { return two(b.TransactionByID(ctx, id, false)) },
 		"TransactionInfoByID":        func() error { return two(b.TransactionInfoByID(ctx, id, false)) },
-		"TransactionInfosByBlockNum": func() error { return two(b.TransactionInfosByBlockNum(ctx, 1)) },
+		"TransactionInfosByBlockNum": func() error { return two(b.TransactionInfosByBlockNum(ctx, 1, false)) },
 		"GetAccount":                 func() error { return two(b.GetAccount(ctx, a, false)) },
 		"GetAccountByID":             func() error { return two(b.GetAccountByID(ctx, []byte("some-id-1"), false)) },
 		"GetAccountResource":         func() error { return two(b.GetAccountResource(ctx, a)) },
 		"GetAccountNet":              func() error { return two(b.GetAccountNet(ctx, a)) },
-		"GetDelegatedResourceV2":     func() error { return two(b.GetDelegatedResourceV2(ctx, a, a)) },
+		"GetDelegatedResourceV2":     func() error { return two(b.GetDelegatedResourceV2(ctx, a, a, false)) },
 		"GetDelegatedResourceAccountIndexV2": func() error {
-			return two(b.GetDelegatedResourceAccountIndexV2(ctx, a))
+			return two(b.GetDelegatedResourceAccountIndexV2(ctx, a, false))
 		},
-		"GetCanDelegatedMaxSize":       func() error { return two(b.GetCanDelegatedMaxSize(ctx, a, 1)) },
-		"GetAvailableUnfreezeCount":    func() error { return two(b.GetAvailableUnfreezeCount(ctx, a)) },
-		"GetCanWithdrawUnfreezeAmount": func() error { return two(b.GetCanWithdrawUnfreezeAmount(ctx, a, 9)) },
+		"GetCanDelegatedMaxSize":       func() error { return two(b.GetCanDelegatedMaxSize(ctx, a, 1, false)) },
+		"GetAvailableUnfreezeCount":    func() error { return two(b.GetAvailableUnfreezeCount(ctx, a, false)) },
+		"GetCanWithdrawUnfreezeAmount": func() error { return two(b.GetCanWithdrawUnfreezeAmount(ctx, a, 9, false)) },
 		"GetContract":                  func() error { return two(b.GetContract(ctx, a)) },
 		"GetContractInfo":              func() error { return two(b.GetContractInfo(ctx, a)) },
 		"GetStorageAt":                 func() error { return two(b.GetStorageAt(ctx, a, tron.Hash{})) },
-		"GetAssetIssueByID":            func() error { return two(b.GetAssetIssueByID(ctx, "1000001")) },
-		"ListAssetIssues":              func() error { return two(b.ListAssetIssues(ctx)) },
-		"ListWitnesses":                func() error { return two(b.ListWitnesses(ctx)) },
+		"GetAssetIssueByID":            func() error { return two(b.GetAssetIssueByID(ctx, "1000001", false)) },
+		"ListAssetIssues":              func() error { return two(b.ListAssetIssues(ctx, false)) },
+		"ListWitnesses":                func() error { return two(b.ListWitnesses(ctx, false)) },
 		"ListProposals":                func() error { return two(b.ListProposals(ctx)) },
 		"GetProposalByID":              func() error { return two(b.GetProposalByID(ctx, 3)) },
-		"GetReward":                    func() error { return two(b.GetReward(ctx, a)) },
-		"GetBrokerage":                 func() error { return two(b.GetBrokerage(ctx, a)) },
+		"GetReward":                    func() error { return two(b.GetReward(ctx, a, false)) },
+		"GetBrokerage":                 func() error { return two(b.GetBrokerage(ctx, a, false)) },
 		"CreateTransaction": func() error {
 			_, _, err := b.CreateTransaction(ctx, core.Transaction_Contract_TransferContract, &core.TransferContract{}, BuildTxOpts{})
 			return err
@@ -274,6 +274,32 @@ func TestFallbackSolidRouting(t *testing.T) {
 	b = WithUpstreamFallback(local, api.NewWalletClient(head), nil)
 	if _, err := b.GetAccount(ctx, testAddr, true); !errors.Is(err, ErrUnsupportedInFollowerMode) || len(head.calls) != 0 {
 		t.Fatal(err, head.calls)
+	}
+}
+
+// A height above the local solid block is not solid here, even when the
+// solidity upstream has moved further.
+func TestFallbackSolidBlockByNumAboveLocalSolid(t *testing.T) {
+	ctx := context.Background()
+	head := &fakeConn{}
+	sol := &fakeConn{replies: map[string]proto.Message{"WalletSolidity/GetBlockByNum": block(11)}}
+	local := newLocal(t, nil)
+	local.Blocks = []*core.Block{block(10), block(11), block(12)}
+	local.SolidHeight = 10
+	for _, up := range []api.WalletSolidityClient{api.NewWalletSolidityClient(sol), nil} {
+		b := WithUpstreamFallback(local, api.NewWalletClient(head), up)
+		if _, err := b.BlockByNum(ctx, 11, true); !errors.Is(err, ErrNotFound) || len(sol.calls)+len(head.calls) != 0 {
+			t.Fatal(err, sol.calls, head.calls)
+		}
+	}
+	b := WithUpstreamFallback(local, api.NewWalletClient(head), api.NewWalletSolidityClient(sol))
+	// Older than the window, then no local solid block: both are forwarded.
+	if _, err := b.BlockByNum(ctx, 3, true); err != nil || len(sol.calls) != 1 {
+		t.Fatal(err, sol.calls)
+	}
+	local.SolidHeight = -1
+	if _, err := b.BlockByNum(ctx, 11, true); err != nil || len(sol.calls) != 2 || len(head.calls) != 0 {
+		t.Fatal(err, sol.calls, head.calls)
 	}
 }
 

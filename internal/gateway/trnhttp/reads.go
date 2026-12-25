@@ -28,6 +28,10 @@ func (c *req) marshalMsg(w http.ResponseWriter, msg proto.Message) {
 func (c *req) dispatch(w http.ResponseWriter) {
 	ctx := c.r.Context()
 	b := c.h.b
+	if _, builder := builderEndpoints[c.endpoint]; c.solid && (builder || fullNodeOnly[c.endpoint]) {
+		c.unknownEndpoint(w)
+		return
+	}
 	switch c.endpoint {
 	// --- node & chain -------------------------------------------------
 	case "getnodeinfo":
@@ -167,7 +171,7 @@ func (c *req) dispatch(w http.ResponseWriter) {
 				return
 			}
 		}
-		infos, err := b.TransactionInfosByBlockNum(ctx, num)
+		infos, err := b.TransactionInfosByBlockNum(ctx, num, c.solid)
 		if err != nil {
 			c.writeReadErr(w, err)
 			return
@@ -274,7 +278,7 @@ func (c *req) dispatch(w http.ResponseWriter) {
 			c.writeErr(w, err)
 			return
 		}
-		v, err := b.GetDelegatedResourceV2(ctx, from, to)
+		v, err := b.GetDelegatedResourceV2(ctx, from, to, c.solid)
 		if err != nil {
 			c.writeReadErr(w, err)
 			return
@@ -287,7 +291,7 @@ func (c *req) dispatch(w http.ResponseWriter) {
 			c.writeErr(w, err)
 			return
 		}
-		v, err := b.GetDelegatedResourceAccountIndexV2(ctx, addr)
+		v, err := b.GetDelegatedResourceAccountIndexV2(ctx, addr, c.solid)
 		if err != nil {
 			c.writeReadErr(w, err)
 			return
@@ -305,7 +309,7 @@ func (c *req) dispatch(w http.ResponseWriter) {
 			c.writeErr(w, terr)
 			return
 		}
-		v, err := b.GetCanDelegatedMaxSize(ctx, addr, int32(typ))
+		v, err := b.GetCanDelegatedMaxSize(ctx, addr, int32(typ), c.solid)
 		if err != nil {
 			c.writeReadErr(w, err)
 			return
@@ -318,7 +322,7 @@ func (c *req) dispatch(w http.ResponseWriter) {
 			c.writeErr(w, err)
 			return
 		}
-		v, err := b.GetAvailableUnfreezeCount(ctx, addr)
+		v, err := b.GetAvailableUnfreezeCount(ctx, addr, c.solid)
 		if err != nil {
 			c.writeReadErr(w, err)
 			return
@@ -336,7 +340,7 @@ func (c *req) dispatch(w http.ResponseWriter) {
 			c.writeErr(w, terr)
 			return
 		}
-		v, err := b.GetCanWithdrawUnfreezeAmount(ctx, addr, ts)
+		v, err := b.GetCanWithdrawUnfreezeAmount(ctx, addr, ts, c.solid)
 		if err != nil {
 			c.writeReadErr(w, err)
 			return
@@ -375,7 +379,7 @@ func (c *req) dispatch(w http.ResponseWriter) {
 			c.writeErr(w, invalidErr("missing parameter value"))
 			return
 		}
-		v, err := b.GetAssetIssueByID(ctx, strings.TrimSpace(s))
+		v, err := b.GetAssetIssueByID(ctx, strings.TrimSpace(s), c.solid)
 		if err != nil {
 			c.writeReadErr(w, err)
 			return
@@ -388,7 +392,7 @@ func (c *req) dispatch(w http.ResponseWriter) {
 			c.writeErr(w, invalidErr("missing parameter value"))
 			return
 		}
-		assets, err := b.ListAssetIssues(ctx)
+		assets, err := b.ListAssetIssues(ctx, c.solid)
 		if err != nil {
 			c.writeReadErr(w, err)
 			return
@@ -408,7 +412,7 @@ func (c *req) dispatch(w http.ResponseWriter) {
 		c.writeOK(w, []byte("{}"))
 
 	case "getassetissuelist":
-		assets, err := b.ListAssetIssues(ctx)
+		assets, err := b.ListAssetIssues(ctx, c.solid)
 		if err != nil {
 			c.writeReadErr(w, err)
 			return
@@ -416,7 +420,7 @@ func (c *req) dispatch(w http.ResponseWriter) {
 		c.marshalMsg(w, &api.AssetIssueList{AssetIssue: assets})
 
 	case "getpaginatedassetissuelist":
-		assets, err := b.ListAssetIssues(ctx)
+		assets, err := b.ListAssetIssues(ctx, c.solid)
 		if err != nil {
 			c.writeReadErr(w, err)
 			return
@@ -435,7 +439,7 @@ func (c *req) dispatch(w http.ResponseWriter) {
 		c.marshalMsg(w, &api.AssetIssueList{AssetIssue: page})
 
 	case "listwitnesses":
-		v, err := b.ListWitnesses(ctx)
+		v, err := b.ListWitnesses(ctx, c.solid)
 		if err != nil {
 			c.writeReadErr(w, err)
 			return
@@ -469,7 +473,7 @@ func (c *req) dispatch(w http.ResponseWriter) {
 			c.writeErr(w, err)
 			return
 		}
-		v, err := b.GetReward(ctx, addr)
+		v, err := b.GetReward(ctx, addr, c.solid)
 		if err != nil {
 			c.writeReadErr(w, err)
 			return
@@ -482,7 +486,7 @@ func (c *req) dispatch(w http.ResponseWriter) {
 			c.writeErr(w, err)
 			return
 		}
-		v, err := b.GetBrokerage(ctx, addr)
+		v, err := b.GetBrokerage(ctx, addr, c.solid)
 		if err != nil {
 			c.writeReadErr(w, err)
 			return
@@ -499,8 +503,12 @@ func (c *req) dispatch(w http.ResponseWriter) {
 		if c.serveRoute(w) {
 			return
 		}
-		writePlain(w, http.StatusNotFound, tronjson.ErrorJSON("unknown endpoint: "+c.endpoint))
+		c.unknownEndpoint(w)
 	}
+}
+
+func (c *req) unknownEndpoint(w http.ResponseWriter) {
+	writePlain(w, http.StatusNotFound, tronjson.ErrorJSON("unknown endpoint: "+c.endpoint))
 }
 
 func (c *req) marshalBlock(w http.ResponseWriter, blk *core.Block) {
@@ -706,7 +714,8 @@ func (c *req) blockByLatestNum(w http.ResponseWriter) {
 		c.writeErr(w, err)
 		return
 	}
-	if num <= 0 {
+	// GetBlockByLatestNumServlet: 0 < num < 100.
+	if num <= 0 || num >= backend.MaxBlockRange {
 		c.writeOK(w, []byte("{}"))
 		return
 	}

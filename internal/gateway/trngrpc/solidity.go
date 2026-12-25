@@ -8,14 +8,13 @@ import (
 )
 
 // WalletSolidity subset. Methods pass solid=true to the shared helpers in
-// wallet.go. NOTE: the backend contract has no solid view for most state
-// reads (assets, witnesses, delegation, rewards, brokerage, prices), so
-// those return head state — a backend limitation, not a gateway
-// choice. Block, transaction,
-// account and simulated-call solidity is enforced where backend supports
-// it; GetBlock by hex ID gates on the solid head height (BlockByID has
-// no solid parameter), and GetTransactionInfoByBlockNum gates with
+// wallet.go. GetBlock by hex ID gates on the solid head height (BlockByID
+// has no solid parameter), and GetTransactionInfoByBlockNum gates with
 // BlockByNum(num, true) as the backend prescribes.
+//
+// NOTE: GetEnergyPrices and GetBandwidthPrices are the exception: they come
+// from ChainParameters, which has no solid view because the WalletSolidity
+// service has no GetChainParameters to read it from. They return head values.
 
 func (s *WalletSolidityServer) GetAccount(ctx context.Context, req *core.Account) (*core.Account, error) {
 	return fetchAccount(ctx, s.b, true, req)
@@ -26,31 +25,31 @@ func (s *WalletSolidityServer) GetAccountById(ctx context.Context, req *core.Acc
 }
 
 func (s *WalletSolidityServer) ListWitnesses(ctx context.Context, req *api.EmptyMessage) (*api.WitnessList, error) {
-	return fetchListWitnesses(ctx, s.b)
+	return fetchListWitnesses(ctx, s.b, true)
 }
 
 func (s *WalletSolidityServer) GetPaginatedNowWitnessList(ctx context.Context, req *api.PaginatedMessage) (*api.WitnessList, error) {
-	return fetchPaginatedWitnesses(ctx, s.b, req)
+	return fetchPaginatedWitnesses(ctx, s.b, true, req)
 }
 
 func (s *WalletSolidityServer) GetAssetIssueList(ctx context.Context, req *api.EmptyMessage) (*api.AssetIssueList, error) {
-	return fetchAssetIssueList(ctx, s.b)
+	return fetchAssetIssueList(ctx, s.b, true)
 }
 
 func (s *WalletSolidityServer) GetPaginatedAssetIssueList(ctx context.Context, req *api.PaginatedMessage) (*api.AssetIssueList, error) {
-	return fetchPaginatedAssetIssueList(ctx, s.b, req)
+	return fetchPaginatedAssetIssueList(ctx, s.b, true, req)
 }
 
 func (s *WalletSolidityServer) GetAssetIssueByName(ctx context.Context, req *api.BytesMessage) (*core.AssetIssueContract, error) {
-	return fetchAssetIssueByName(ctx, s.b, req)
+	return fetchAssetIssueByName(ctx, s.b, true, req)
 }
 
 func (s *WalletSolidityServer) GetAssetIssueListByName(ctx context.Context, req *api.BytesMessage) (*api.AssetIssueList, error) {
-	return fetchAssetIssueListByName(ctx, s.b, req)
+	return fetchAssetIssueListByName(ctx, s.b, true, req)
 }
 
 func (s *WalletSolidityServer) GetAssetIssueById(ctx context.Context, req *api.BytesMessage) (*core.AssetIssueContract, error) {
-	return fetchAssetIssueById(ctx, s.b, req)
+	return fetchAssetIssueById(ctx, s.b, true, req)
 }
 
 func (s *WalletSolidityServer) GetNowBlock(ctx context.Context, req *api.EmptyMessage) (*core.Block, error) {
@@ -78,31 +77,31 @@ func (s *WalletSolidityServer) GetTransactionCountByBlockNum(ctx context.Context
 }
 
 func (s *WalletSolidityServer) GetDelegatedResource(ctx context.Context, req *api.DelegatedResourceMessage) (*api.DelegatedResourceList, error) {
-	return fetchDelegatedResource(ctx, s.b, req)
+	return fetchDelegatedResource(ctx, s.b, true, req)
 }
 
 func (s *WalletSolidityServer) GetDelegatedResourceV2(ctx context.Context, req *api.DelegatedResourceMessage) (*api.DelegatedResourceList, error) {
-	return fetchDelegatedResource(ctx, s.b, req)
+	return fetchDelegatedResource(ctx, s.b, true, req)
 }
 
 func (s *WalletSolidityServer) GetDelegatedResourceAccountIndex(ctx context.Context, req *api.BytesMessage) (*core.DelegatedResourceAccountIndex, error) {
-	return fetchDelegatedIndex(ctx, s.b, req)
+	return fetchDelegatedIndex(ctx, s.b, true, req)
 }
 
 func (s *WalletSolidityServer) GetDelegatedResourceAccountIndexV2(ctx context.Context, req *api.BytesMessage) (*core.DelegatedResourceAccountIndex, error) {
-	return fetchDelegatedIndex(ctx, s.b, req)
+	return fetchDelegatedIndex(ctx, s.b, true, req)
 }
 
 func (s *WalletSolidityServer) GetCanDelegatedMaxSize(ctx context.Context, req *api.CanDelegatedMaxSizeRequestMessage) (*api.CanDelegatedMaxSizeResponseMessage, error) {
-	return fetchCanDelegatedMaxSize(ctx, s.b, req)
+	return fetchCanDelegatedMaxSize(ctx, s.b, true, req)
 }
 
 func (s *WalletSolidityServer) GetAvailableUnfreezeCount(ctx context.Context, req *api.GetAvailableUnfreezeCountRequestMessage) (*api.GetAvailableUnfreezeCountResponseMessage, error) {
-	return fetchAvailableUnfreezeCount(ctx, s.b, req)
+	return fetchAvailableUnfreezeCount(ctx, s.b, true, req)
 }
 
 func (s *WalletSolidityServer) GetCanWithdrawUnfreezeAmount(ctx context.Context, req *api.CanWithdrawUnfreezeAmountRequestMessage) (*api.CanWithdrawUnfreezeAmountResponseMessage, error) {
-	return fetchCanWithdrawUnfreezeAmount(ctx, s.b, req)
+	return fetchCanWithdrawUnfreezeAmount(ctx, s.b, true, req)
 }
 
 func (s *WalletSolidityServer) GetTransactionById(ctx context.Context, req *api.BytesMessage) (*core.Transaction, error) {
@@ -126,11 +125,11 @@ func (s *WalletSolidityServer) EstimateEnergy(ctx context.Context, req *core.Tri
 }
 
 func (s *WalletSolidityServer) GetRewardInfo(ctx context.Context, req *api.BytesMessage) (*api.NumberMessage, error) {
-	return fetchRewardInfo(ctx, s.b, req)
+	return fetchRewardInfo(ctx, s.b, true, req)
 }
 
 func (s *WalletSolidityServer) GetBrokerageInfo(ctx context.Context, req *api.BytesMessage) (*api.NumberMessage, error) {
-	return fetchBrokerageInfo(ctx, s.b, req)
+	return fetchBrokerageInfo(ctx, s.b, true, req)
 }
 
 func (s *WalletSolidityServer) GetBandwidthPrices(ctx context.Context, req *api.EmptyMessage) (*api.PricesResponseMessage, error) {

@@ -175,7 +175,7 @@ func TestForkOverRemoteState(t *testing.T) {
 	if _, err := b.BlocksByRange(ctx, anchor-1, anchor+1); !errors.Is(err, ErrNotFound) {
 		t.Fatalf("pre-anchor range: %v", err)
 	}
-	if _, err := b.ListWitnesses(ctx); !errors.Is(err, ErrRejected) {
+	if _, err := b.ListWitnesses(ctx, false); !errors.Is(err, ErrRejected) {
 		t.Fatalf("witness list: %v", err)
 	}
 }

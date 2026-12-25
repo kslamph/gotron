@@ -2,6 +2,7 @@ package engine
 
 import (
 	"context"
+	"fmt"
 
 	"github.com/kslamph/gotron/internal/actuator"
 	"github.com/kslamph/gotron/internal/backend"
@@ -12,6 +13,7 @@ import (
 	"github.com/kslamph/gotron/pkg/tron"
 
 	"google.golang.org/protobuf/proto"
+	"google.golang.org/protobuf/reflect/protoreflect"
 )
 
 // buildOpts anchors zero fields to the head block and the chain clock.
@@ -178,21 +180,17 @@ func (d *DevBackend) permission(owner tron.Address, id int32, t core.Transaction
 	if p == nil {
 		return bad("permission not found")
 	}
-	if i := int(t) / 8; p.Type != core.Permission_Active || i >= len(p.Operations) || p.Operations[i]&(1<<(int(t)%8)) == 0 {
+	if i := int(t) / 8; p.Type != core.Permission_Active || t < 0 || i >= len(p.Operations) || p.Operations[i]&(1<<(int(t)%8)) == 0 {
 		return bad("permission does not allow " + t.String())
 	}
 	return p, nil
 }
 
-// inspect recovers the signers and permission of tx.
+// inspect recovers the signers and permission of tx's single contract.
 func (d *DevBackend) inspect(ctx context.Context, tx *core.Transaction) (signing, *signingError, error) {
 	var out signing
 	var fail *signingError
-	contracts := tx.GetRawData().GetContract()
-	if len(contracts) != 1 {
-		return out, nil, backend.Errorf(backend.ErrInvalidTransaction, "want exactly one contract")
-	}
-	c := contracts[0]
+	c := tx.GetRawData().GetContract()[0]
 	msg, err := c.GetParameter().UnmarshalNew()
 	if err != nil {
 		return out, nil, backend.Errorf(backend.ErrInvalidTransaction, "contract parameter: %v", err)
@@ -218,8 +216,56 @@ func extention(tx *core.Transaction) *api.TransactionExtention {
 	}
 }
 
+const noContract = "Invalid transaction: no valid contract"
+
+// contractCountMessage is java-tron's CONTRACT_SIZE_NOT_EQUAL_TO_ONE.
+func contractCountMessage(n int) string {
+	return fmt.Sprintf("Invalid transaction: contract size should be exactly 1, this is extend feature ,actual :%d", n)
+}
+
+// signWeightWithoutContract answers a transaction of n != 1 contracts in the
+// order of java-tron's Wallet.getTransactionSignWeight.
+func signWeightWithoutContract(tx *core.Transaction, n int) *api.TransactionSignWeight {
+	out := &api.TransactionSignWeight{Result: &api.TransactionSignWeight_Result{
+		Code: api.TransactionSignWeight_Result_OTHER_ERROR,
+	}}
+	if n > 1 {
+		out.Result.Message = contractCountMessage(n)
+		return out
+	}
+	if len(tx.GetSignature()) > maxSignatures {
+		out.Result.Message = "too many signatures"
+		return out
+	}
+	if size, bad := badSignatureSize(tx); bad {
+		out.Result.Code = api.TransactionSignWeight_Result_SIGNATURE_FORMAT_ERROR
+		out.Result.Message = fmt.Sprintf("Signature size is %d", size)
+		return out
+	}
+	out.Transaction = extention(tx)
+	out.Result.Message = noContract
+	return out
+}
+
+// badSignatureSize returns the size of the first signature java-tron's query
+// APIs reject for its length.
+func badSignatureSize(tx *core.Transaction) (int, bool) {
+	for _, sig := range tx.GetSignature() {
+		if len(sig) < 65 || len(sig) > 68 {
+			return len(sig), true
+		}
+	}
+	return 0, false
+}
+
 // GetTransactionSignWeight reports the signed weight against the threshold.
 func (d *DevBackend) GetTransactionSignWeight(ctx context.Context, tx *core.Transaction) (*api.TransactionSignWeight, error) {
+	if err := ctx.Err(); err != nil {
+		return nil, err
+	}
+	if n := len(tx.GetRawData().GetContract()); n != 1 {
+		return signWeightWithoutContract(tx, n), nil
+	}
 	s, fail, err := d.inspect(ctx, tx)
 	if err != nil {
 		return nil, err
@@ -251,29 +297,121 @@ func (d *DevBackend) GetTransactionSignWeight(ctx context.Context, tx *core.Tran
 	return out, nil
 }
 
-// GetTransactionApprovedList reports the recovered signers.
+// maxSignatures is java-tron's TOTAL_SIGN_NUM default.
+const maxSignatures = 5
+
+type listFailure struct {
+	code    api.TransactionApprovedList_ResultResponseCode
+	message string
+}
+
+// GetTransactionApprovedList reports the recovered signers, checked in the
+// order of java-tron's Wallet.getTransactionApprovedList.
 func (d *DevBackend) GetTransactionApprovedList(ctx context.Context, tx *core.Transaction) (*api.TransactionApprovedList, error) {
 	if err := ctx.Err(); err != nil {
 		return nil, err
 	}
-	if len(tx.GetRawData().GetContract()) != 1 {
-		return nil, backend.Errorf(backend.ErrInvalidTransaction, "want exactly one contract")
-	}
-	out := &api.TransactionApprovedList{
-		Transaction: extention(tx),
-		Result:      &api.TransactionApprovedList_Result{Code: api.TransactionApprovedList_Result_SUCCESS},
-	}
-	signers, fail := recoverSigners(tx)
-	if fail != nil {
-		out.Result.Code = api.TransactionApprovedList_Result_OTHER_ERROR
-		if fail.code == api.TransactionSignWeight_Result_SIGNATURE_FORMAT_ERROR {
-			out.Result.Code = api.TransactionApprovedList_Result_SIGNATURE_FORMAT_ERROR
-		}
-		out.Result.Message = fail.message
+	out := &api.TransactionApprovedList{Result: &api.TransactionApprovedList_Result{}}
+	reject := func(f *listFailure) (*api.TransactionApprovedList, error) {
+		out.Result.Code, out.Result.Message = f.code, f.message
 		return out, nil
 	}
-	for _, a := range signers {
-		out.ApprovedList = append(out.ApprovedList, a.Bytes())
+	n := len(tx.GetRawData().GetContract())
+	if n > 1 {
+		return reject(&listFailure{api.TransactionApprovedList_Result_OTHER_ERROR, contractCountMessage(n)})
 	}
+	if len(tx.GetSignature()) > maxSignatures {
+		return reject(&listFailure{api.TransactionApprovedList_Result_OTHER_ERROR, "too many signatures"})
+	}
+	if size, bad := badSignatureSize(tx); bad {
+		return reject(&listFailure{api.TransactionApprovedList_Result_SIGNATURE_FORMAT_ERROR,
+			fmt.Sprintf("Signature size is %d", size)})
+	}
+	out.Transaction = extention(tx)
+	if n == 0 {
+		return reject(&listFailure{api.TransactionApprovedList_Result_OTHER_ERROR, noContract})
+	}
+	signers, fail, err := d.approvers(ctx, tx)
+	if err != nil {
+		return nil, err
+	}
+	if fail != nil {
+		return reject(fail)
+	}
+	out.ApprovedList = signers
+	out.Result.Code = api.TransactionApprovedList_Result_SUCCESS
 	return out, nil
+}
+
+// ownerAddress reads the contract's owner_address by name, as java-tron does,
+// so it also covers contract types the actuator does not execute.
+func ownerAddress(c *core.Transaction_Contract) (tron.Address, bool) {
+	msg, err := c.GetParameter().UnmarshalNew()
+	if err != nil {
+		return tron.Address{}, false
+	}
+	m := msg.ProtoReflect()
+	f := m.Descriptor().Fields().ByName("owner_address")
+	if f == nil || f.Kind() != protoreflect.BytesKind {
+		return tron.Address{}, false
+	}
+	owner, err := tron.AddressFromBytes(m.Get(f).Bytes())
+	return owner, err == nil
+}
+
+// approvers checks the owner account, its permission and then each signature
+// of tx's single contract. Signature lengths must already be checked.
+func (d *DevBackend) approvers(ctx context.Context, tx *core.Transaction) ([][]byte, *listFailure, error) {
+	other := func(format string, args ...any) ([][]byte, *listFailure, error) {
+		return nil, &listFailure{api.TransactionApprovedList_Result_OTHER_ERROR, fmt.Sprintf(format, args...)}, nil
+	}
+	const noAccount = "Account does not exist!"
+	c := tx.GetRawData().GetContract()[0]
+	// java-tron reads an undecodable owner as an empty address.
+	owner, ok := ownerAddress(c)
+	if !ok {
+		return other(noAccount)
+	}
+	var permission *core.Permission
+	var denied *signingError
+	err := d.locked(ctx, func() error {
+		if d.db.ExportAccountProto(stateAddr(owner)) == nil {
+			denied = &signingError{message: noAccount}
+			return nil
+		}
+		permission, denied = d.permission(owner, c.GetPermissionId(), c.GetType())
+		return nil
+	})
+	if err != nil {
+		return nil, nil, err
+	}
+	if denied != nil {
+		return other("%s", denied.message)
+	}
+	sigs, keys := tx.GetSignature(), permission.GetKeys()
+	if len(sigs) > len(keys) {
+		return other("Signature count is %d more than key counts of permission : %d", len(sigs), len(keys))
+	}
+	weights := map[string]int64{}
+	for _, k := range keys {
+		weights[string(k.GetAddress())] = k.GetWeight()
+	}
+	hash := tron.Hash(actuator.TxIDOf(tx))
+	seen := map[tron.Address]bool{}
+	var out [][]byte
+	for _, sig := range sigs {
+		a, err := crypto.RecoverAddress(hash, sig[:65])
+		if err != nil {
+			return nil, &listFailure{api.TransactionApprovedList_Result_COMPUTE_ADDRESS_ERROR, "cannot recover signer"}, nil
+		}
+		if weights[string(a.Bytes())] == 0 {
+			return other("%s is not in the permission", a.Base58())
+		}
+		if seen[a] {
+			return other("%s signed twice", a.Base58())
+		}
+		seen[a] = true
+		out = append(out, a.Bytes())
+	}
+	return out, nil, nil
 }

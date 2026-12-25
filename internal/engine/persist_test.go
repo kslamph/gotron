@@ -159,7 +159,7 @@ func TestRestartContinuesChain(t *testing.T) {
 			if err != nil || !proto.Equal(gotInfo, info) {
 				t.Fatal("old receipt", err)
 			}
-			infos, err := d.TransactionInfosByBlockNum(ctx, info.BlockNumber)
+			infos, err := d.TransactionInfosByBlockNum(ctx, info.BlockNumber, false)
 			if err != nil || len(infos) != 1 {
 				t.Fatal("old block receipts", infos, err)
 			}
@@ -171,7 +171,7 @@ func TestRestartContinuesChain(t *testing.T) {
 				t.Fatalf("ABI entries %d", n)
 			}
 			// The unfreeze matured before the restart stays matured.
-			if got, err := d.GetCanWithdrawUnfreezeAmount(ctx, alice.Address(), 0); err != nil || got != 4_000_000 {
+			if got, err := d.GetCanWithdrawUnfreezeAmount(ctx, alice.Address(), 0, false); err != nil || got != 4_000_000 {
 				t.Fatalf("withdrawable %d %v", got, err)
 			}
 			mustAccept(t, d, sign(t, build(t, d, core.Transaction_Contract_WithdrawExpireUnfreezeContract,
@@ -203,7 +203,7 @@ func TestRestartContinuesChain(t *testing.T) {
 		}
 		if i == 2 {
 			// The original signer, the interim one and the created witness.
-			if ws, err := d.ListWitnesses(ctx); err != nil || len(ws) != 3 {
+			if ws, err := d.ListWitnesses(ctx, false); err != nil || len(ws) != 3 {
 				t.Fatal("witnesses", ws, err)
 			}
 		}

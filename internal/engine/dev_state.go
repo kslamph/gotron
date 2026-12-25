@@ -209,8 +209,11 @@ func (d *DevBackend) GetAccountNet(ctx context.Context, addr tron.Address) (*api
 }
 
 // GetDelegatedResourceV2 returns the Stake 2.0 delegation from -> to.
-func (d *DevBackend) GetDelegatedResourceV2(ctx context.Context, from, to tron.Address) (*api.DelegatedResourceList, error) {
+func (d *DevBackend) GetDelegatedResourceV2(ctx context.Context, from, to tron.Address, solid bool) (*api.DelegatedResourceList, error) {
 	return query(d, ctx, func() (*api.DelegatedResourceList, error) {
+		if err := d.checkSolidState(solid); err != nil {
+			return nil, err
+		}
 		if d.mode == backend.ModeFork {
 			if _, _, ok := d.db.DelegationV2Of(stateAddr(from), stateAddr(to)); !ok {
 				return nil, d.localOnly("delegations")
@@ -261,11 +264,14 @@ func (d *DevBackend) forEachBlock(ctx context.Context, fn func(*core.Block)) err
 }
 
 // GetDelegatedResourceAccountIndexV2 lists delegation counterparties.
-func (d *DevBackend) GetDelegatedResourceAccountIndexV2(ctx context.Context, addr tron.Address) (*core.DelegatedResourceAccountIndex, error) {
+func (d *DevBackend) GetDelegatedResourceAccountIndexV2(ctx context.Context, addr tron.Address, solid bool) (*core.DelegatedResourceAccountIndex, error) {
 	if err := d.localOnly("delegation indexes"); err != nil {
 		return nil, err
 	}
 	return query(d, ctx, func() (*core.DelegatedResourceAccountIndex, error) {
+		if err := d.checkSolidState(solid); err != nil {
+			return nil, err
+		}
 		out := &core.DelegatedResourceAccountIndex{Account: addr.Bytes()}
 		seen := map[[2]tron.Address]bool{}
 		err := d.forEachTx(ctx, func(c *core.Transaction_Contract) {
@@ -293,11 +299,14 @@ func (d *DevBackend) GetDelegatedResourceAccountIndexV2(ctx context.Context, add
 }
 
 // GetCanDelegatedMaxSize returns the delegatable stake in SUN.
-func (d *DevBackend) GetCanDelegatedMaxSize(ctx context.Context, addr tron.Address, resourceType int32) (int64, error) {
+func (d *DevBackend) GetCanDelegatedMaxSize(ctx context.Context, addr tron.Address, resourceType int32, solid bool) (int64, error) {
 	if resourceType != resourceBandwidth && resourceType != resourceEnergy {
 		return 0, backend.Errorf(backend.ErrInvalidArgument, "resource type %d", resourceType)
 	}
 	return query(d, ctx, func() (int64, error) {
+		if err := d.checkSolidState(solid); err != nil {
+			return 0, err
+		}
 		if _, err := d.account(addr); err != nil {
 			return 0, err
 		}
@@ -306,8 +315,11 @@ func (d *DevBackend) GetCanDelegatedMaxSize(ctx context.Context, addr tron.Addre
 }
 
 // GetAvailableUnfreezeCount returns the free unfreeze slots.
-func (d *DevBackend) GetAvailableUnfreezeCount(ctx context.Context, addr tron.Address) (int64, error) {
+func (d *DevBackend) GetAvailableUnfreezeCount(ctx context.Context, addr tron.Address, solid bool) (int64, error) {
 	return query(d, ctx, func() (int64, error) {
+		if err := d.checkSolidState(solid); err != nil {
+			return 0, err
+		}
 		if _, err := d.account(addr); err != nil {
 			return 0, err
 		}
@@ -317,8 +329,11 @@ func (d *DevBackend) GetAvailableUnfreezeCount(ctx context.Context, addr tron.Ad
 
 // GetCanWithdrawUnfreezeAmount returns the SUN withdrawable at timestampMs
 // (0 = the chain clock).
-func (d *DevBackend) GetCanWithdrawUnfreezeAmount(ctx context.Context, addr tron.Address, timestampMs int64) (int64, error) {
+func (d *DevBackend) GetCanWithdrawUnfreezeAmount(ctx context.Context, addr tron.Address, timestampMs int64, solid bool) (int64, error) {
 	return query(d, ctx, func() (int64, error) {
+		if err := d.checkSolidState(solid); err != nil {
+			return 0, err
+		}
 		if _, err := d.account(addr); err != nil {
 			return 0, err
 		}
@@ -393,12 +408,15 @@ func (d *DevBackend) GetStorageAt(ctx context.Context, addr tron.Address, slot t
 }
 
 // GetAssetIssueByID returns a TRC-10 token.
-func (d *DevBackend) GetAssetIssueByID(ctx context.Context, id string) (*core.AssetIssueContract, error) {
+func (d *DevBackend) GetAssetIssueByID(ctx context.Context, id string, solid bool) (*core.AssetIssueContract, error) {
 	n, err := strconv.ParseInt(id, 10, 64)
 	if err != nil {
 		return nil, backend.Errorf(backend.ErrInvalidArgument, "asset id %q", id)
 	}
 	return query(d, ctx, func() (*core.AssetIssueContract, error) {
+		if err := d.checkSolidState(solid); err != nil {
+			return nil, err
+		}
 		a, ok := d.db.ExportAssetIssueProto(n)
 		if !ok {
 			return nil, notFound("asset %s", id)
@@ -408,11 +426,14 @@ func (d *DevBackend) GetAssetIssueByID(ctx context.Context, id string) (*core.As
 }
 
 // ListAssetIssues lists the TRC-10 tokens issued on a devnet.
-func (d *DevBackend) ListAssetIssues(ctx context.Context) ([]*core.AssetIssueContract, error) {
+func (d *DevBackend) ListAssetIssues(ctx context.Context, solid bool) ([]*core.AssetIssueContract, error) {
 	if err := d.localOnly("asset lists"); err != nil {
 		return nil, err
 	}
 	return query(d, ctx, func() ([]*core.AssetIssueContract, error) {
+		if err := d.checkSolidState(solid); err != nil {
+			return nil, err
+		}
 		out := []*core.AssetIssueContract{}
 		for id := int64(firstAssetID); ; id++ {
 			a, ok := d.db.ExportAssetIssueProto(id)
@@ -444,11 +465,14 @@ func witnessURLOf(c *core.Transaction_Contract) (witnessURL, bool) {
 }
 
 // ListWitnesses lists the dev witness and locally created ones.
-func (d *DevBackend) ListWitnesses(ctx context.Context) ([]*core.Witness, error) {
+func (d *DevBackend) ListWitnesses(ctx context.Context, solid bool) ([]*core.Witness, error) {
 	if err := d.localOnly("witness lists"); err != nil {
 		return nil, err
 	}
 	return query(d, ctx, func() ([]*core.Witness, error) {
+		if err := d.checkSolidState(solid); err != nil {
+			return nil, err
+		}
 		urls := map[tron.Address]string{d.witness: ""}
 		order := []tron.Address{d.witness}
 		var changes []witnessURL
@@ -545,14 +569,24 @@ func (d *DevBackend) GetProposalByID(ctx context.Context, id int64) (*core.Propo
 }
 
 // GetReward returns the unwithdrawn reward.
-func (d *DevBackend) GetReward(ctx context.Context, addr tron.Address) (int64, error) {
-	return query(d, ctx, func() (int64, error) { return d.db.RewardBalance(stateAddr(addr)), nil })
+func (d *DevBackend) GetReward(ctx context.Context, addr tron.Address, solid bool) (int64, error) {
+	return query(d, ctx, func() (int64, error) {
+		if err := d.checkSolidState(solid); err != nil {
+			return 0, err
+		}
+		return d.db.RewardBalance(stateAddr(addr)), nil
+	})
 }
 
 // GetBrokerage returns java-tron's default: no dev-chain contract changes it.
-func (d *DevBackend) GetBrokerage(ctx context.Context, _ tron.Address) (int64, error) {
+func (d *DevBackend) GetBrokerage(ctx context.Context, _ tron.Address, solid bool) (int64, error) {
 	if err := d.localOnly("brokerage"); err != nil {
 		return 0, err
 	}
-	return defaultBrokerage, ctx.Err()
+	return query(d, ctx, func() (int64, error) {
+		if err := d.checkSolidState(solid); err != nil {
+			return 0, err
+		}
+		return defaultBrokerage, nil
+	})
 }

@@ -98,21 +98,21 @@ func checkBalanceBlock(ctx context.Context, b backend.Backend, bi *core.BlockBal
 }
 
 // AssetIssuesByOwner lists the assets issued by owner.
-func AssetIssuesByOwner(ctx context.Context, b backend.Backend, owner tron.Address) (*api.AssetIssueList, error) {
-	return filterAssetIssues(ctx, b, func(a *core.AssetIssueContract) bool {
+func AssetIssuesByOwner(ctx context.Context, b backend.Backend, solid bool, owner tron.Address) (*api.AssetIssueList, error) {
+	return filterAssetIssues(ctx, b, solid, func(a *core.AssetIssueContract) bool {
 		return bytes.Equal(a.GetOwnerAddress(), owner.Bytes())
 	})
 }
 
 // AssetIssuesByName lists the assets with exactly this name.
-func AssetIssuesByName(ctx context.Context, b backend.Backend, name []byte) (*api.AssetIssueList, error) {
-	return filterAssetIssues(ctx, b, func(a *core.AssetIssueContract) bool {
+func AssetIssuesByName(ctx context.Context, b backend.Backend, solid bool, name []byte) (*api.AssetIssueList, error) {
+	return filterAssetIssues(ctx, b, solid, func(a *core.AssetIssueContract) bool {
 		return bytes.Equal(a.GetName(), name)
 	})
 }
 
-func filterAssetIssues(ctx context.Context, b backend.Backend, keep func(*core.AssetIssueContract) bool) (*api.AssetIssueList, error) {
-	list, err := b.ListAssetIssues(ctx)
+func filterAssetIssues(ctx context.Context, b backend.Backend, solid bool, keep func(*core.AssetIssueContract) bool) (*api.AssetIssueList, error) {
+	list, err := b.ListAssetIssues(ctx, solid)
 	if err != nil {
 		return nil, err
 	}

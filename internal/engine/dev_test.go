@@ -161,7 +161,7 @@ func TestIntervalMiningWithConcurrentReads(t *testing.T) {
 			default:
 				_, _ = d.GetAccount(ctx, alice.Address(), false)
 				_, _ = d.GetAccountResource(ctx, alice.Address())
-				_, _ = d.ListWitnesses(ctx)
+				_, _ = d.ListWitnesses(ctx, false)
 				_, _ = d.ChainParameters(ctx)
 			}
 		}
@@ -296,8 +296,18 @@ func TestSolidLagAndNotFound(t *testing.T) {
 	check("unsolid tx", err, backend.ErrNotFound)
 	_, err = d.TransactionInfoByID(ctx, id, true)
 	check("unsolid info", err, backend.ErrNotFound)
+	_, err = d.TransactionInfosByBlockNum(ctx, 1, true)
+	check("unsolid block infos", err, backend.ErrNotFound)
 	_, err = d.GetAccount(ctx, alice.Address(), true)
 	check("unsolid account", err, backend.ErrNotFound)
+	_, err = d.ListWitnesses(ctx, true)
+	check("unsolid witnesses", err, backend.ErrNotFound)
+	_, err = d.ListAssetIssues(ctx, true)
+	check("unsolid assets", err, backend.ErrNotFound)
+	_, err = d.GetReward(ctx, alice.Address(), true)
+	check("unsolid reward", err, backend.ErrNotFound)
+	_, err = d.GetBrokerage(ctx, alice.Address(), true)
+	check("unsolid brokerage", err, backend.ErrNotFound)
 	if _, err := d.Mine(ctx, 2, 0); err != nil {
 		t.Fatal(err)
 	}
@@ -317,7 +327,7 @@ func TestSolidLagAndNotFound(t *testing.T) {
 	check("block id", err, backend.ErrNotFound)
 	_, err = d.TransactionByID(ctx, tron.TxID{1}, false)
 	check("tx", err, backend.ErrNotFound)
-	_, err = d.GetAssetIssueByID(ctx, "1000001")
+	_, err = d.GetAssetIssueByID(ctx, "1000001", false)
 	check("asset", err, backend.ErrNotFound)
 	_, err = d.GetProposalByID(ctx, 1)
 	check("proposal", err, backend.ErrNotFound)
@@ -351,25 +361,25 @@ func TestListingsAndDelegation(t *testing.T) {
 		OwnerAddress: b.Bytes(), Parameters: map[int64]int64{11: 420},
 	})
 
-	list, err := d.GetDelegatedResourceV2(ctx, a, b)
+	list, err := d.GetDelegatedResourceV2(ctx, a, b, false)
 	if err != nil || len(list.DelegatedResource) != 1 || list.DelegatedResource[0].FrozenBalanceForEnergy != 4_000_000 {
 		t.Fatalf("delegation %v %v", list, err)
 	}
-	idx, err := d.GetDelegatedResourceAccountIndexV2(ctx, b)
+	idx, err := d.GetDelegatedResourceAccountIndexV2(ctx, b, false)
 	if err != nil || len(idx.FromAccounts) != 1 || len(idx.ToAccounts) != 0 {
 		t.Fatalf("index %v %v", idx, err)
 	}
-	if n, err := d.GetCanDelegatedMaxSize(ctx, a, 1); err != nil || n != 6_000_000 {
+	if n, err := d.GetCanDelegatedMaxSize(ctx, a, 1, false); err != nil || n != 6_000_000 {
 		t.Fatalf("delegatable %d %v", n, err)
 	}
-	if n, err := d.GetAvailableUnfreezeCount(ctx, a); err != nil || n != 32 {
+	if n, err := d.GetAvailableUnfreezeCount(ctx, a, false); err != nil || n != 32 {
 		t.Fatalf("unfreeze slots %d %v", n, err)
 	}
-	assets, err := d.ListAssetIssues(ctx)
+	assets, err := d.ListAssetIssues(ctx, false)
 	if err != nil || len(assets) != 1 || string(assets[0].Name) != "Gold" {
 		t.Fatalf("assets %v %v", assets, err)
 	}
-	ws, err := d.ListWitnesses(ctx)
+	ws, err := d.ListWitnesses(ctx, false)
 	if err != nil || len(ws) != 2 || ws[1].Url != "https://bob" {
 		t.Fatalf("witnesses %v %v", ws, err)
 	}
@@ -401,8 +411,8 @@ func TestSignWeight(t *testing.T) {
 			t.Errorf("%s: %s weight=%d", name, w.Result.Code, w.CurrentWeight)
 		}
 	}
-	l, err := d.GetTransactionApprovedList(ctx, sign(t, tx, bob))
-	if err != nil || len(l.ApprovedList) != 1 || !bytes.Equal(l.ApprovedList[0], bob.Address().Bytes()) {
+	l, err := d.GetTransactionApprovedList(ctx, sign(t, tx, alice))
+	if err != nil || len(l.ApprovedList) != 1 || !bytes.Equal(l.ApprovedList[0], alice.Address().Bytes()) {
 		t.Fatalf("approved %v %v", l, err)
 	}
 }
@@ -433,16 +443,16 @@ func TestPebbleDataDirKeepsBalances(t *testing.T) {
 		t.Fatalf("balance %d -> %d, %v", before.GetBalance(), after.GetBalance(), err)
 	}
 	// The history these are derived from survives.
-	if ws, err := again.ListWitnesses(ctx); err != nil || len(ws) != 2 || ws[1].Url != "https://alice" {
+	if ws, err := again.ListWitnesses(ctx, false); err != nil || len(ws) != 2 || ws[1].Url != "https://alice" {
 		t.Fatalf("witnesses after restart: %v %v", ws, err)
 	}
 	if _, err := again.ListProposals(ctx); err != nil {
 		t.Fatalf("proposals after restart: %v", err)
 	}
-	if _, err := again.GetDelegatedResourceAccountIndexV2(ctx, alice.Address()); err != nil {
+	if _, err := again.GetDelegatedResourceAccountIndexV2(ctx, alice.Address(), false); err != nil {
 		t.Fatalf("delegation index after restart: %v", err)
 	}
-	if _, err := again.ListAssetIssues(ctx); err != nil {
+	if _, err := again.ListAssetIssues(ctx, false); err != nil {
 		t.Fatalf("assets after restart: %v", err)
 	}
 }

@@ -12,11 +12,9 @@
 //     in-band as api.Return (backend.ReturnFromError) with a nil gRPC
 //     error; success carries &api.Return{Result: true, Code: SUCCESS}.
 //
-// The WalletSolidity server forwards solid=true where the backend contract
-// supports it (blocks, transactions, accounts, simulated calls). The
-// backend exposes no solid view for most state reads (witnesses, assets,
-// delegation, rewards, ...), so those solidity RPCs return head state;
-// see solidity.go.
+// The WalletSolidity server forwards solid=true to the backend for blocks,
+// transactions, accounts, state reads and simulated calls. The price reads
+// have no solid view and return head values; see solidity.go.
 package trngrpc
 
 import (

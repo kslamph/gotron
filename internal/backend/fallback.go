@@ -31,7 +31,8 @@ func WithStorageUpstream(s forkfetch.StorageUpstream) FallbackOption {
 // WithUpstreamFallback decorates a follower Backend. A read that local
 // answers with ErrUnsupportedInFollowerMode or ErrNotFound is asked of the
 // upstream; solid reads go only to upstreamSolidity. Any nil upstream makes
-// the reads it would serve fail with ErrUnsupportedInFollowerMode.
+// the reads it would serve fail with ErrUnsupportedInFollowerMode. While local
+// holds a solid block, BlockByNum with solid=true is ErrNotFound above it.
 // Mode, identity, NodeInfo, ListNodes, broadcast, live streams and Admin are
 // always local: a transaction is never forwarded upstream.
 func WithUpstreamFallback(local Backend, upstream api.WalletClient, upstreamSolidity api.WalletSolidityClient, opts ...FallbackOption) Backend {
@@ -189,6 +190,13 @@ func (f *fallback) NowBlock(ctx context.Context, solid bool) (*core.Block, error
 
 func (f *fallback) BlockByNum(ctx context.Context, num int64, solid bool) (*core.Block, error) {
 	v, err := f.local.BlockByNum(ctx, num, solid)
+	if solid && canFallback(err) {
+		// The solid view ends at local's solid block, as for NowBlock, even
+		// if upstreamSolidity is further along.
+		if b, e := f.local.NowBlock(ctx, true); e == nil && num > b.GetBlockHeader().GetRawData().GetNumber() {
+			return nil, Errorf(ErrNotFound, "block %d is above the solid block", num)
+		}
+	}
 	req := &api.NumberMessage{Num: num}
 	remote := when(f.up != nil, func() (*core.Block, error) {
 		b, err := f.up.GetBlockByNum(ctx, req)
@@ -273,12 +281,20 @@ func (f *fallback) TransactionInfoByID(ctx context.Context, id tron.TxID, solid 
 	return route(ctx, v, err, remote)
 }
 
-func (f *fallback) TransactionInfosByBlockNum(ctx context.Context, num int64) ([]*core.TransactionInfo, error) {
-	v, err := f.local.TransactionInfosByBlockNum(ctx, num)
-	return route(ctx, v, err, when(f.up != nil, func() ([]*core.TransactionInfo, error) {
-		r, err := f.up.GetTransactionInfoByBlockNum(ctx, &api.NumberMessage{Num: num})
+func (f *fallback) TransactionInfosByBlockNum(ctx context.Context, num int64, solid bool) ([]*core.TransactionInfo, error) {
+	v, err := f.local.TransactionInfosByBlockNum(ctx, num, solid)
+	req := &api.NumberMessage{Num: num}
+	remote := when(f.up != nil, func() ([]*core.TransactionInfo, error) {
+		r, err := f.up.GetTransactionInfoByBlockNum(ctx, req)
 		return r.GetTransactionInfo(), err
-	}))
+	})
+	if solid {
+		remote = when(f.sol != nil, func() ([]*core.TransactionInfo, error) {
+			r, err := f.sol.GetTransactionInfoByBlockNum(ctx, req)
+			return r.GetTransactionInfo(), err
+		})
+	}
+	return route(ctx, v, err, remote)
 }
 
 // State reads.
@@ -333,42 +349,80 @@ func (f *fallback) GetAccountNet(ctx context.Context, addr tron.Address) (*api.A
 	}))
 }
 
-func (f *fallback) GetDelegatedResourceV2(ctx context.Context, from, to tron.Address) (*api.DelegatedResourceList, error) {
-	v, err := f.local.GetDelegatedResourceV2(ctx, from, to)
-	return route(ctx, v, err, when(f.up != nil, func() (*api.DelegatedResourceList, error) {
-		return f.up.GetDelegatedResourceV2(ctx, &api.DelegatedResourceMessage{FromAddress: from.Bytes(), ToAddress: to.Bytes()})
-	}))
+func (f *fallback) GetDelegatedResourceV2(ctx context.Context, from, to tron.Address, solid bool) (*api.DelegatedResourceList, error) {
+	v, err := f.local.GetDelegatedResourceV2(ctx, from, to, solid)
+	req := &api.DelegatedResourceMessage{FromAddress: from.Bytes(), ToAddress: to.Bytes()}
+	remote := when(f.up != nil, func() (*api.DelegatedResourceList, error) {
+		return f.up.GetDelegatedResourceV2(ctx, req)
+	})
+	if solid {
+		remote = when(f.sol != nil, func() (*api.DelegatedResourceList, error) {
+			return f.sol.GetDelegatedResourceV2(ctx, req)
+		})
+	}
+	return route(ctx, v, err, remote)
 }
 
-func (f *fallback) GetDelegatedResourceAccountIndexV2(ctx context.Context, addr tron.Address) (*core.DelegatedResourceAccountIndex, error) {
-	v, err := f.local.GetDelegatedResourceAccountIndexV2(ctx, addr)
-	return route(ctx, v, err, when(f.up != nil, func() (*core.DelegatedResourceAccountIndex, error) {
-		return f.up.GetDelegatedResourceAccountIndexV2(ctx, &api.BytesMessage{Value: addr.Bytes()})
-	}))
+func (f *fallback) GetDelegatedResourceAccountIndexV2(ctx context.Context, addr tron.Address, solid bool) (*core.DelegatedResourceAccountIndex, error) {
+	v, err := f.local.GetDelegatedResourceAccountIndexV2(ctx, addr, solid)
+	req := &api.BytesMessage{Value: addr.Bytes()}
+	remote := when(f.up != nil, func() (*core.DelegatedResourceAccountIndex, error) {
+		return f.up.GetDelegatedResourceAccountIndexV2(ctx, req)
+	})
+	if solid {
+		remote = when(f.sol != nil, func() (*core.DelegatedResourceAccountIndex, error) {
+			return f.sol.GetDelegatedResourceAccountIndexV2(ctx, req)
+		})
+	}
+	return route(ctx, v, err, remote)
 }
 
-func (f *fallback) GetCanDelegatedMaxSize(ctx context.Context, addr tron.Address, resourceType int32) (int64, error) {
-	v, err := f.local.GetCanDelegatedMaxSize(ctx, addr, resourceType)
-	return route(ctx, v, err, when(f.up != nil, func() (int64, error) {
-		r, err := f.up.GetCanDelegatedMaxSize(ctx, &api.CanDelegatedMaxSizeRequestMessage{OwnerAddress: addr.Bytes(), Type: resourceType})
+func (f *fallback) GetCanDelegatedMaxSize(ctx context.Context, addr tron.Address, resourceType int32, solid bool) (int64, error) {
+	v, err := f.local.GetCanDelegatedMaxSize(ctx, addr, resourceType, solid)
+	req := &api.CanDelegatedMaxSizeRequestMessage{OwnerAddress: addr.Bytes(), Type: resourceType}
+	remote := when(f.up != nil, func() (int64, error) {
+		r, err := f.up.GetCanDelegatedMaxSize(ctx, req)
 		return r.GetMaxSize(), err
-	}))
+	})
+	if solid {
+		remote = when(f.sol != nil, func() (int64, error) {
+			r, err := f.sol.GetCanDelegatedMaxSize(ctx, req)
+			return r.GetMaxSize(), err
+		})
+	}
+	return route(ctx, v, err, remote)
 }
 
-func (f *fallback) GetAvailableUnfreezeCount(ctx context.Context, addr tron.Address) (int64, error) {
-	v, err := f.local.GetAvailableUnfreezeCount(ctx, addr)
-	return route(ctx, v, err, when(f.up != nil, func() (int64, error) {
-		r, err := f.up.GetAvailableUnfreezeCount(ctx, &api.GetAvailableUnfreezeCountRequestMessage{OwnerAddress: addr.Bytes()})
+func (f *fallback) GetAvailableUnfreezeCount(ctx context.Context, addr tron.Address, solid bool) (int64, error) {
+	v, err := f.local.GetAvailableUnfreezeCount(ctx, addr, solid)
+	req := &api.GetAvailableUnfreezeCountRequestMessage{OwnerAddress: addr.Bytes()}
+	remote := when(f.up != nil, func() (int64, error) {
+		r, err := f.up.GetAvailableUnfreezeCount(ctx, req)
 		return r.GetCount(), err
-	}))
+	})
+	if solid {
+		remote = when(f.sol != nil, func() (int64, error) {
+			r, err := f.sol.GetAvailableUnfreezeCount(ctx, req)
+			return r.GetCount(), err
+		})
+	}
+	return route(ctx, v, err, remote)
 }
 
-func (f *fallback) GetCanWithdrawUnfreezeAmount(ctx context.Context, addr tron.Address, timestampMs int64) (int64, error) {
-	v, err := f.local.GetCanWithdrawUnfreezeAmount(ctx, addr, timestampMs)
-	return route(ctx, v, err, when(f.up != nil, func() (int64, error) {
-		r, err := f.up.GetCanWithdrawUnfreezeAmount(ctx, &api.CanWithdrawUnfreezeAmountRequestMessage{OwnerAddress: addr.Bytes(), Timestamp: timestampMs})
+func (f *fallback) GetCanWithdrawUnfreezeAmount(ctx context.Context, addr tron.Address, timestampMs int64, solid bool) (int64, error) {
+	v, err := f.local.GetCanWithdrawUnfreezeAmount(ctx, addr, timestampMs, solid)
+	req := &api.CanWithdrawUnfreezeAmountRequestMessage{OwnerAddress: addr.Bytes(), Timestamp: timestampMs}
+	remote := when(f.up != nil, func() (int64, error) {
+		r, err := f.up.GetCanWithdrawUnfreezeAmount(ctx, req)
 		return r.GetAmount(), err
-	}))
+	})
+	if solid {
+		remote = when(f.sol != nil, func() (int64, error) {
+			r, err := f.sol.GetCanWithdrawUnfreezeAmount(ctx, req)
+			return r.GetAmount(), err
+		})
+	}
+	return route(ctx, v, err, remote)
 }
 
 func (f *fallback) GetContract(ctx context.Context, addr tron.Address) (*core.SmartContract, error) {
@@ -395,28 +449,52 @@ func (f *fallback) GetStorageAt(ctx context.Context, addr tron.Address, slot tro
 	}))
 }
 
-func (f *fallback) GetAssetIssueByID(ctx context.Context, id string) (*core.AssetIssueContract, error) {
-	v, err := f.local.GetAssetIssueByID(ctx, id)
-	return route(ctx, v, err, when(f.up != nil, func() (*core.AssetIssueContract, error) {
-		a, err := f.up.GetAssetIssueById(ctx, &api.BytesMessage{Value: []byte(id)})
+func (f *fallback) GetAssetIssueByID(ctx context.Context, id string, solid bool) (*core.AssetIssueContract, error) {
+	v, err := f.local.GetAssetIssueByID(ctx, id, solid)
+	req := &api.BytesMessage{Value: []byte(id)}
+	remote := when(f.up != nil, func() (*core.AssetIssueContract, error) {
+		a, err := f.up.GetAssetIssueById(ctx, req)
 		return present(a, err, nonEmpty)
-	}))
+	})
+	if solid {
+		remote = when(f.sol != nil, func() (*core.AssetIssueContract, error) {
+			a, err := f.sol.GetAssetIssueById(ctx, req)
+			return present(a, err, nonEmpty)
+		})
+	}
+	return route(ctx, v, err, remote)
 }
 
-func (f *fallback) ListAssetIssues(ctx context.Context) ([]*core.AssetIssueContract, error) {
-	v, err := f.local.ListAssetIssues(ctx)
-	return route(ctx, v, err, when(f.up != nil, func() ([]*core.AssetIssueContract, error) {
-		r, err := f.up.GetAssetIssueList(ctx, &api.EmptyMessage{})
+func (f *fallback) ListAssetIssues(ctx context.Context, solid bool) ([]*core.AssetIssueContract, error) {
+	v, err := f.local.ListAssetIssues(ctx, solid)
+	req := &api.EmptyMessage{}
+	remote := when(f.up != nil, func() ([]*core.AssetIssueContract, error) {
+		r, err := f.up.GetAssetIssueList(ctx, req)
 		return r.GetAssetIssue(), err
-	}))
+	})
+	if solid {
+		remote = when(f.sol != nil, func() ([]*core.AssetIssueContract, error) {
+			r, err := f.sol.GetAssetIssueList(ctx, req)
+			return r.GetAssetIssue(), err
+		})
+	}
+	return route(ctx, v, err, remote)
 }
 
-func (f *fallback) ListWitnesses(ctx context.Context) ([]*core.Witness, error) {
-	v, err := f.local.ListWitnesses(ctx)
-	return route(ctx, v, err, when(f.up != nil, func() ([]*core.Witness, error) {
-		r, err := f.up.ListWitnesses(ctx, &api.EmptyMessage{})
+func (f *fallback) ListWitnesses(ctx context.Context, solid bool) ([]*core.Witness, error) {
+	v, err := f.local.ListWitnesses(ctx, solid)
+	req := &api.EmptyMessage{}
+	remote := when(f.up != nil, func() ([]*core.Witness, error) {
+		r, err := f.up.ListWitnesses(ctx, req)
 		return r.GetWitnesses(), err
-	}))
+	})
+	if solid {
+		remote = when(f.sol != nil, func() ([]*core.Witness, error) {
+			r, err := f.sol.ListWitnesses(ctx, req)
+			return r.GetWitnesses(), err
+		})
+	}
+	return route(ctx, v, err, remote)
 }
 
 func (f *fallback) ListProposals(ctx context.Context) ([]*core.Proposal, error) {
@@ -437,20 +515,36 @@ func (f *fallback) GetProposalByID(ctx context.Context, id int64) (*core.Proposa
 	}))
 }
 
-func (f *fallback) GetReward(ctx context.Context, addr tron.Address) (int64, error) {
-	v, err := f.local.GetReward(ctx, addr)
-	return route(ctx, v, err, when(f.up != nil, func() (int64, error) {
-		r, err := f.up.GetRewardInfo(ctx, &api.BytesMessage{Value: addr.Bytes()})
+func (f *fallback) GetReward(ctx context.Context, addr tron.Address, solid bool) (int64, error) {
+	v, err := f.local.GetReward(ctx, addr, solid)
+	req := &api.BytesMessage{Value: addr.Bytes()}
+	remote := when(f.up != nil, func() (int64, error) {
+		r, err := f.up.GetRewardInfo(ctx, req)
 		return r.GetNum(), err
-	}))
+	})
+	if solid {
+		remote = when(f.sol != nil, func() (int64, error) {
+			r, err := f.sol.GetRewardInfo(ctx, req)
+			return r.GetNum(), err
+		})
+	}
+	return route(ctx, v, err, remote)
 }
 
-func (f *fallback) GetBrokerage(ctx context.Context, addr tron.Address) (int64, error) {
-	v, err := f.local.GetBrokerage(ctx, addr)
-	return route(ctx, v, err, when(f.up != nil, func() (int64, error) {
-		r, err := f.up.GetBrokerageInfo(ctx, &api.BytesMessage{Value: addr.Bytes()})
+func (f *fallback) GetBrokerage(ctx context.Context, addr tron.Address, solid bool) (int64, error) {
+	v, err := f.local.GetBrokerage(ctx, addr, solid)
+	req := &api.BytesMessage{Value: addr.Bytes()}
+	remote := when(f.up != nil, func() (int64, error) {
+		r, err := f.up.GetBrokerageInfo(ctx, req)
 		return r.GetNum(), err
-	}))
+	})
+	if solid {
+		remote = when(f.sol != nil, func() (int64, error) {
+			r, err := f.sol.GetBrokerageInfo(ctx, req)
+			return r.GetNum(), err
+		})
+	}
+	return route(ctx, v, err, remote)
 }
 
 // Transaction services.

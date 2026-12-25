@@ -272,7 +272,7 @@ func TestJSONRPCControls(t *testing.T) {
 	}
 
 	ok("tron_setReward", fmt.Sprintf(`[%q,"0x2a"]`, a), "null")
-	if r, _ := d.GetReward(ctx, alice.Address()); r != 42 {
+	if r, _ := d.GetReward(ctx, alice.Address(), false); r != 42 {
 		t.Fatal("reward", r)
 	}
 }

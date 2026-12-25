@@ -18,23 +18,37 @@ import (
 	"github.com/kslamph/gotron/pkg/tron"
 )
 
-// fullNodeOnly are the routes java-tron does not serve under /walletsolidity.
+// fullNodeOnly are the routes java-tron does not serve under /walletsolidity,
+// besides the transaction builders (none of which it serves there).
 var fullNodeOnly = map[string]bool{
-	"getaccountbalance":         true,
-	"validateaddress":           true,
-	"getassetissuebyaccount":    true,
-	"getpaginatedproposallist":  true,
-	"getmemofee":                true,
-	"gettransactionreceiptbyid": true,
+	"listnodes":                  true,
+	"getchainparameters":         true,
+	"getsignweight":              true,
+	"gettransactionsignweight":   true,
+	"getapprovedlist":            true,
+	"gettransactionapprovedlist": true,
+	"getaccountresource":         true,
+	"getaccountnet":              true,
+	"getaccountbalance":          true,
+	"getcontract":                true,
+	"getcontractinfo":            true,
+	"listproposals":              true,
+	"getproposalbyid":            true,
+	"getpaginatedproposallist":   true,
+	"deploycontract":             true,
+	"triggersmartcontract":       true,
+	"broadcasttransaction":       true,
+	"broadcasthex":               true,
+	"validateaddress":            true,
+	"getassetissuebyaccount":     true,
+	"getmemofee":                 true,
+	"gettransactionreceiptbyid":  true,
 }
 
 // pageLimitMax is java-tron's WITNESS_/PROPOSAL_COUNT_LIMIT_MAX.
 const pageLimitMax = 1000
 
 func (c *req) serveRoute(w http.ResponseWriter) bool {
-	if c.solid && fullNodeOnly[c.endpoint] {
-		return false
-	}
 	switch c.endpoint {
 	case "getaccountbalance":
 		c.accountBalance(w)
@@ -165,7 +179,7 @@ func (c *req) assetIssueByAccount(w http.ResponseWriter) {
 		c.writeErr(w, err)
 		return
 	}
-	v, err := trngrpc.AssetIssuesByOwner(c.r.Context(), c.h.b, addr)
+	v, err := trngrpc.AssetIssuesByOwner(c.r.Context(), c.h.b, c.solid, addr)
 	if err != nil {
 		c.writeReadErr(w, err)
 		return
@@ -188,7 +202,7 @@ func (c *req) assetIssueListByName(w http.ResponseWriter) {
 			return
 		}
 	}
-	v, err := trngrpc.AssetIssuesByName(c.r.Context(), c.h.b, name)
+	v, err := trngrpc.AssetIssuesByName(c.r.Context(), c.h.b, c.solid, name)
 	if err != nil {
 		c.writeReadErr(w, err)
 		return
@@ -226,7 +240,7 @@ func (c *req) paginatedWitnesses(w http.ResponseWriter) {
 	if !ok {
 		return
 	}
-	v, err := c.h.b.ListWitnesses(c.r.Context())
+	v, err := c.h.b.ListWitnesses(c.r.Context(), c.solid)
 	if err != nil {
 		c.writeReadErr(w, err)
 		return

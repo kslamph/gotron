@@ -123,7 +123,7 @@ func TestIssuerContractsThroughHTTP(t *testing.T) {
 		if v := acc["assetV2"].([]any)[0].(map[string]any)["value"]; v != float64(960) || acc["frozen_supply"] != nil {
 			t.Fatalf("issuer %v", acc)
 		}
-		ws, err := d.ListWitnesses(context.Background())
+		ws, err := d.ListWitnesses(context.Background(), false)
 		if err != nil || ws[len(ws)-1].Url != "new" {
 			t.Fatalf("witnesses %v %v", ws, err)
 		}

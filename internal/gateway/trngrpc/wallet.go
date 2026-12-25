@@ -21,9 +21,8 @@ import (
 )
 
 // Shared read implementations, parameterized by solid. Wallet passes
-// solid=false, WalletSolidity true. Where the backend contract has no
-// solid view (most state reads) the solid flag is ignored and head state
-// is returned; that limitation lives in backend.Backend, not here.
+// solid=false, WalletSolidity true. Reads whose backend method takes no
+// solid flag return head state; see solidity.go.
 
 // --- accounts ---
 
@@ -189,20 +188,20 @@ func fetchBlock(ctx context.Context, b backend.Backend, solid bool, req *api.Blo
 		}
 		blk, err = b.BlockByNum(ctx, n, solid)
 	} else if id, perr := tron.ParseBlockIDHex(s); perr == nil {
-		blk, err = b.BlockByID(ctx, id)
-		if err == nil && solid {
+		if solid {
 			// BlockByID has no solid view in the backend; gate on the
-			// solid head height instead of serving newer blocks.
+			// height embedded in the ID instead of serving newer blocks.
 			head, herr := b.NowBlock(ctx, true)
 			switch {
-			case herr == nil && blockNumOf(blk) > blockNumOf(head):
+			case errors.Is(herr, backend.ErrNotFound): // no solidified block readable: never serve head as solid
 				return &api.BlockExtention{}, nil
-			case herr != nil && !errors.Is(herr, backend.ErrNotFound):
+			case herr != nil:
 				return nil, backend.GRPCError(herr)
-			case herr != nil: // no solidified block readable: never serve head as solid
-				return &api.BlockExtention{}, nil
+			case id.Height() > uint64(blockNumOf(head)):
+				return nil, backend.GRPCError(backend.Errorf(backend.ErrInvalidArgument, "id must be legal block hash"))
 			}
 		}
+		blk, err = b.BlockByID(ctx, id)
 	} else {
 		return nil, backend.GRPCError(backend.Errorf(backend.ErrInvalidArgument,
 			"IdOrNum %q is neither a block number nor a 64-char hex block id", req.GetIdOrNum()))
@@ -242,9 +241,10 @@ func (s *WalletServer) GetBlockByLimitNext2(ctx context.Context, req *api.BlockL
 }
 
 // latestRange resolves "last n blocks" against the head: [head-n+1, head+1),
-// clamped at 0. Heights above the head are omitted by BlocksByRange.
+// clamped at 0. Heights above the head are omitted by BlocksByRange. As in
+// java-tron, ok is false unless 0 < n < 100.
 func latestRange(ctx context.Context, b backend.Backend, solid bool, n int64) (int64, int64, bool, error) {
-	if n <= 0 {
+	if n <= 0 || n >= backend.MaxBlockRange {
 		return 0, 0, false, nil
 	}
 	headBlk, err := b.NowBlock(ctx, solid)
@@ -258,9 +258,6 @@ func latestRange(ctx context.Context, b backend.Backend, solid bool, n int64) (i
 	start := max(end-n, 0)
 	if start >= end {
 		return 0, 0, false, nil
-	}
-	if err := backend.CheckBlockRange(start, end); err != nil {
-		return 0, 0, false, err
 	}
 	return start, end, true, nil
 }
@@ -339,13 +336,12 @@ func fetchTxInfoByID(ctx context.Context, b backend.Backend, solid bool, req *ap
 
 func fetchTxInfosByBlockNum(ctx context.Context, b backend.Backend, solid bool, req *api.NumberMessage) (*api.TransactionInfoList, error) {
 	if solid {
-		// TransactionInfosByBlockNum has no solid view; gate on the
-		// solidified block first (backend docs prescribe this).
+		// Gate on the solidified block first (backend docs prescribe this).
 		if _, err := b.BlockByNum(ctx, req.GetNum(), true); err != nil {
 			return readErr(err, &api.TransactionInfoList{})
 		}
 	}
-	infos, err := b.TransactionInfosByBlockNum(ctx, req.GetNum())
+	infos, err := b.TransactionInfosByBlockNum(ctx, req.GetNum(), solid)
 	if err != nil {
 		return readErr(err, &api.TransactionInfoList{})
 	}
@@ -428,7 +424,7 @@ func (s *WalletServer) GetContractInfo(ctx context.Context, req *api.BytesMessag
 
 // --- delegation / staking ---
 
-func fetchDelegatedResource(ctx context.Context, b backend.Backend, req *api.DelegatedResourceMessage) (*api.DelegatedResourceList, error) {
+func fetchDelegatedResource(ctx context.Context, b backend.Backend, solid bool, req *api.DelegatedResourceMessage) (*api.DelegatedResourceList, error) {
 	from, err := parseAddress(req.GetFromAddress())
 	if err != nil {
 		return nil, backend.GRPCError(err)
@@ -437,55 +433,55 @@ func fetchDelegatedResource(ctx context.Context, b backend.Backend, req *api.Del
 	if err != nil {
 		return nil, backend.GRPCError(err)
 	}
-	list, err := b.GetDelegatedResourceV2(ctx, from, to)
+	list, err := b.GetDelegatedResourceV2(ctx, from, to, solid)
 	if err != nil {
 		return readErr(err, &api.DelegatedResourceList{})
 	}
 	return list, nil
 }
 
-func fetchDelegatedIndex(ctx context.Context, b backend.Backend, req *api.BytesMessage) (*core.DelegatedResourceAccountIndex, error) {
+func fetchDelegatedIndex(ctx context.Context, b backend.Backend, solid bool, req *api.BytesMessage) (*core.DelegatedResourceAccountIndex, error) {
 	addr, err := parseAddress(req.GetValue())
 	if err != nil {
 		return nil, backend.GRPCError(err)
 	}
-	idx, err := b.GetDelegatedResourceAccountIndexV2(ctx, addr)
+	idx, err := b.GetDelegatedResourceAccountIndexV2(ctx, addr, solid)
 	if err != nil {
 		return readErr(err, &core.DelegatedResourceAccountIndex{})
 	}
 	return idx, nil
 }
 
-func fetchCanDelegatedMaxSize(ctx context.Context, b backend.Backend, req *api.CanDelegatedMaxSizeRequestMessage) (*api.CanDelegatedMaxSizeResponseMessage, error) {
+func fetchCanDelegatedMaxSize(ctx context.Context, b backend.Backend, solid bool, req *api.CanDelegatedMaxSizeRequestMessage) (*api.CanDelegatedMaxSizeResponseMessage, error) {
 	addr, err := parseAddress(req.GetOwnerAddress())
 	if err != nil {
 		return nil, backend.GRPCError(err)
 	}
-	n, err := b.GetCanDelegatedMaxSize(ctx, addr, req.GetType())
+	n, err := b.GetCanDelegatedMaxSize(ctx, addr, req.GetType(), solid)
 	if err != nil {
 		return readErr(err, &api.CanDelegatedMaxSizeResponseMessage{})
 	}
 	return &api.CanDelegatedMaxSizeResponseMessage{MaxSize: n}, nil
 }
 
-func fetchAvailableUnfreezeCount(ctx context.Context, b backend.Backend, req *api.GetAvailableUnfreezeCountRequestMessage) (*api.GetAvailableUnfreezeCountResponseMessage, error) {
+func fetchAvailableUnfreezeCount(ctx context.Context, b backend.Backend, solid bool, req *api.GetAvailableUnfreezeCountRequestMessage) (*api.GetAvailableUnfreezeCountResponseMessage, error) {
 	addr, err := parseAddress(req.GetOwnerAddress())
 	if err != nil {
 		return nil, backend.GRPCError(err)
 	}
-	n, err := b.GetAvailableUnfreezeCount(ctx, addr)
+	n, err := b.GetAvailableUnfreezeCount(ctx, addr, solid)
 	if err != nil {
 		return readErr(err, &api.GetAvailableUnfreezeCountResponseMessage{})
 	}
 	return &api.GetAvailableUnfreezeCountResponseMessage{Count: n}, nil
 }
 
-func fetchCanWithdrawUnfreezeAmount(ctx context.Context, b backend.Backend, req *api.CanWithdrawUnfreezeAmountRequestMessage) (*api.CanWithdrawUnfreezeAmountResponseMessage, error) {
+func fetchCanWithdrawUnfreezeAmount(ctx context.Context, b backend.Backend, solid bool, req *api.CanWithdrawUnfreezeAmountRequestMessage) (*api.CanWithdrawUnfreezeAmountResponseMessage, error) {
 	addr, err := parseAddress(req.GetOwnerAddress())
 	if err != nil {
 		return nil, backend.GRPCError(err)
 	}
-	n, err := b.GetCanWithdrawUnfreezeAmount(ctx, addr, req.GetTimestamp())
+	n, err := b.GetCanWithdrawUnfreezeAmount(ctx, addr, req.GetTimestamp(), solid)
 	if err != nil {
 		return readErr(err, &api.CanWithdrawUnfreezeAmountResponseMessage{})
 	}
@@ -493,53 +489,53 @@ func fetchCanWithdrawUnfreezeAmount(ctx context.Context, b backend.Backend, req 
 }
 
 func (s *WalletServer) GetDelegatedResource(ctx context.Context, req *api.DelegatedResourceMessage) (*api.DelegatedResourceList, error) {
-	return fetchDelegatedResource(ctx, s.b, req)
+	return fetchDelegatedResource(ctx, s.b, false, req)
 }
 
 func (s *WalletServer) GetDelegatedResourceV2(ctx context.Context, req *api.DelegatedResourceMessage) (*api.DelegatedResourceList, error) {
-	return fetchDelegatedResource(ctx, s.b, req)
+	return fetchDelegatedResource(ctx, s.b, false, req)
 }
 
 func (s *WalletServer) GetDelegatedResourceAccountIndex(ctx context.Context, req *api.BytesMessage) (*core.DelegatedResourceAccountIndex, error) {
-	return fetchDelegatedIndex(ctx, s.b, req)
+	return fetchDelegatedIndex(ctx, s.b, false, req)
 }
 
 func (s *WalletServer) GetDelegatedResourceAccountIndexV2(ctx context.Context, req *api.BytesMessage) (*core.DelegatedResourceAccountIndex, error) {
-	return fetchDelegatedIndex(ctx, s.b, req)
+	return fetchDelegatedIndex(ctx, s.b, false, req)
 }
 
 func (s *WalletServer) GetCanDelegatedMaxSize(ctx context.Context, req *api.CanDelegatedMaxSizeRequestMessage) (*api.CanDelegatedMaxSizeResponseMessage, error) {
-	return fetchCanDelegatedMaxSize(ctx, s.b, req)
+	return fetchCanDelegatedMaxSize(ctx, s.b, false, req)
 }
 
 func (s *WalletServer) GetAvailableUnfreezeCount(ctx context.Context, req *api.GetAvailableUnfreezeCountRequestMessage) (*api.GetAvailableUnfreezeCountResponseMessage, error) {
-	return fetchAvailableUnfreezeCount(ctx, s.b, req)
+	return fetchAvailableUnfreezeCount(ctx, s.b, false, req)
 }
 
 func (s *WalletServer) GetCanWithdrawUnfreezeAmount(ctx context.Context, req *api.CanWithdrawUnfreezeAmountRequestMessage) (*api.CanWithdrawUnfreezeAmountResponseMessage, error) {
-	return fetchCanWithdrawUnfreezeAmount(ctx, s.b, req)
+	return fetchCanWithdrawUnfreezeAmount(ctx, s.b, false, req)
 }
 
 // --- assets ---
 
-func fetchAssetIssueList(ctx context.Context, b backend.Backend) (*api.AssetIssueList, error) {
-	list, err := b.ListAssetIssues(ctx)
+func fetchAssetIssueList(ctx context.Context, b backend.Backend, solid bool) (*api.AssetIssueList, error) {
+	list, err := b.ListAssetIssues(ctx, solid)
 	if err != nil {
 		return readErr(err, &api.AssetIssueList{})
 	}
 	return &api.AssetIssueList{AssetIssue: list}, nil
 }
 
-func fetchPaginatedAssetIssueList(ctx context.Context, b backend.Backend, req *api.PaginatedMessage) (*api.AssetIssueList, error) {
-	list, err := b.ListAssetIssues(ctx)
+func fetchPaginatedAssetIssueList(ctx context.Context, b backend.Backend, solid bool, req *api.PaginatedMessage) (*api.AssetIssueList, error) {
+	list, err := b.ListAssetIssues(ctx, solid)
 	if err != nil {
 		return readErr(err, &api.AssetIssueList{})
 	}
 	return &api.AssetIssueList{AssetIssue: paginate(list, req)}, nil
 }
 
-func fetchAssetIssueByName(ctx context.Context, b backend.Backend, req *api.BytesMessage) (*core.AssetIssueContract, error) {
-	list, err := b.ListAssetIssues(ctx)
+func fetchAssetIssueByName(ctx context.Context, b backend.Backend, solid bool, req *api.BytesMessage) (*core.AssetIssueContract, error) {
+	list, err := b.ListAssetIssues(ctx, solid)
 	if err != nil {
 		return readErr(err, &core.AssetIssueContract{})
 	}
@@ -551,16 +547,16 @@ func fetchAssetIssueByName(ctx context.Context, b backend.Backend, req *api.Byte
 	return &core.AssetIssueContract{}, nil
 }
 
-func fetchAssetIssueListByName(ctx context.Context, b backend.Backend, req *api.BytesMessage) (*api.AssetIssueList, error) {
-	out, err := AssetIssuesByName(ctx, b, req.GetValue())
+func fetchAssetIssueListByName(ctx context.Context, b backend.Backend, solid bool, req *api.BytesMessage) (*api.AssetIssueList, error) {
+	out, err := AssetIssuesByName(ctx, b, solid, req.GetValue())
 	if err != nil {
 		return readErr(err, &api.AssetIssueList{})
 	}
 	return out, nil
 }
 
-func fetchAssetIssueById(ctx context.Context, b backend.Backend, req *api.BytesMessage) (*core.AssetIssueContract, error) {
-	a, err := b.GetAssetIssueByID(ctx, string(req.GetValue()))
+func fetchAssetIssueById(ctx context.Context, b backend.Backend, solid bool, req *api.BytesMessage) (*core.AssetIssueContract, error) {
+	a, err := b.GetAssetIssueByID(ctx, string(req.GetValue()), solid)
 	if err != nil {
 		return readErr(err, &core.AssetIssueContract{})
 	}
@@ -568,23 +564,23 @@ func fetchAssetIssueById(ctx context.Context, b backend.Backend, req *api.BytesM
 }
 
 func (s *WalletServer) GetAssetIssueList(ctx context.Context, req *api.EmptyMessage) (*api.AssetIssueList, error) {
-	return fetchAssetIssueList(ctx, s.b)
+	return fetchAssetIssueList(ctx, s.b, false)
 }
 
 func (s *WalletServer) GetPaginatedAssetIssueList(ctx context.Context, req *api.PaginatedMessage) (*api.AssetIssueList, error) {
-	return fetchPaginatedAssetIssueList(ctx, s.b, req)
+	return fetchPaginatedAssetIssueList(ctx, s.b, false, req)
 }
 
 func (s *WalletServer) GetAssetIssueByName(ctx context.Context, req *api.BytesMessage) (*core.AssetIssueContract, error) {
-	return fetchAssetIssueByName(ctx, s.b, req)
+	return fetchAssetIssueByName(ctx, s.b, false, req)
 }
 
 func (s *WalletServer) GetAssetIssueListByName(ctx context.Context, req *api.BytesMessage) (*api.AssetIssueList, error) {
-	return fetchAssetIssueListByName(ctx, s.b, req)
+	return fetchAssetIssueListByName(ctx, s.b, false, req)
 }
 
 func (s *WalletServer) GetAssetIssueById(ctx context.Context, req *api.BytesMessage) (*core.AssetIssueContract, error) {
-	return fetchAssetIssueById(ctx, s.b, req)
+	return fetchAssetIssueById(ctx, s.b, false, req)
 }
 
 func (s *WalletServer) GetAssetIssueByAccount(ctx context.Context, req *core.Account) (*api.AssetIssueList, error) {
@@ -592,7 +588,7 @@ func (s *WalletServer) GetAssetIssueByAccount(ctx context.Context, req *core.Acc
 	if err != nil {
 		return nil, backend.GRPCError(err)
 	}
-	out, err := AssetIssuesByOwner(ctx, s.b, addr)
+	out, err := AssetIssuesByOwner(ctx, s.b, false, addr)
 	if err != nil {
 		return readErr(err, &api.AssetIssueList{})
 	}
@@ -601,16 +597,16 @@ func (s *WalletServer) GetAssetIssueByAccount(ctx context.Context, req *core.Acc
 
 // --- witnesses & governance ---
 
-func fetchListWitnesses(ctx context.Context, b backend.Backend) (*api.WitnessList, error) {
-	list, err := b.ListWitnesses(ctx)
+func fetchListWitnesses(ctx context.Context, b backend.Backend, solid bool) (*api.WitnessList, error) {
+	list, err := b.ListWitnesses(ctx, solid)
 	if err != nil {
 		return readErr(err, &api.WitnessList{})
 	}
 	return &api.WitnessList{Witnesses: list}, nil
 }
 
-func fetchPaginatedWitnesses(ctx context.Context, b backend.Backend, req *api.PaginatedMessage) (*api.WitnessList, error) {
-	list, err := b.ListWitnesses(ctx)
+func fetchPaginatedWitnesses(ctx context.Context, b backend.Backend, solid bool, req *api.PaginatedMessage) (*api.WitnessList, error) {
+	list, err := b.ListWitnesses(ctx, solid)
 	if err != nil {
 		return readErr(err, &api.WitnessList{})
 	}
@@ -618,11 +614,11 @@ func fetchPaginatedWitnesses(ctx context.Context, b backend.Backend, req *api.Pa
 }
 
 func (s *WalletServer) ListWitnesses(ctx context.Context, req *api.EmptyMessage) (*api.WitnessList, error) {
-	return fetchListWitnesses(ctx, s.b)
+	return fetchListWitnesses(ctx, s.b, false)
 }
 
 func (s *WalletServer) GetPaginatedNowWitnessList(ctx context.Context, req *api.PaginatedMessage) (*api.WitnessList, error) {
-	return fetchPaginatedWitnesses(ctx, s.b, req)
+	return fetchPaginatedWitnesses(ctx, s.b, false, req)
 }
 
 func (s *WalletServer) ListProposals(ctx context.Context, req *api.EmptyMessage) (*api.ProposalList, error) {
@@ -661,24 +657,24 @@ func (s *WalletServer) GetProposalById(ctx context.Context, req *api.BytesMessag
 	return p, nil
 }
 
-func fetchRewardInfo(ctx context.Context, b backend.Backend, req *api.BytesMessage) (*api.NumberMessage, error) {
+func fetchRewardInfo(ctx context.Context, b backend.Backend, solid bool, req *api.BytesMessage) (*api.NumberMessage, error) {
 	addr, err := parseAddress(req.GetValue())
 	if err != nil {
 		return nil, backend.GRPCError(err)
 	}
-	n, err := b.GetReward(ctx, addr)
+	n, err := b.GetReward(ctx, addr, solid)
 	if err != nil {
 		return readErr(err, &api.NumberMessage{})
 	}
 	return &api.NumberMessage{Num: n}, nil
 }
 
-func fetchBrokerageInfo(ctx context.Context, b backend.Backend, req *api.BytesMessage) (*api.NumberMessage, error) {
+func fetchBrokerageInfo(ctx context.Context, b backend.Backend, solid bool, req *api.BytesMessage) (*api.NumberMessage, error) {
 	addr, err := parseAddress(req.GetValue())
 	if err != nil {
 		return nil, backend.GRPCError(err)
 	}
-	n, err := b.GetBrokerage(ctx, addr)
+	n, err := b.GetBrokerage(ctx, addr, solid)
 	if err != nil {
 		return readErr(err, &api.NumberMessage{})
 	}
@@ -686,11 +682,11 @@ func fetchBrokerageInfo(ctx context.Context, b backend.Backend, req *api.BytesMe
 }
 
 func (s *WalletServer) GetRewardInfo(ctx context.Context, req *api.BytesMessage) (*api.NumberMessage, error) {
-	return fetchRewardInfo(ctx, s.b, req)
+	return fetchRewardInfo(ctx, s.b, false, req)
 }
 
 func (s *WalletServer) GetBrokerageInfo(ctx context.Context, req *api.BytesMessage) (*api.NumberMessage, error) {
-	return fetchBrokerageInfo(ctx, s.b, req)
+	return fetchBrokerageInfo(ctx, s.b, false, req)
 }
 
 // --- prices ---

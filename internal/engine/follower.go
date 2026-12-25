@@ -281,7 +281,7 @@ func (f *FollowerBackend) TransactionByID(context.Context, tron.TxID, bool) (*co
 func (f *FollowerBackend) TransactionInfoByID(context.Context, tron.TxID, bool) (*core.TransactionInfo, error) {
 	return unsupported[*core.TransactionInfo]()
 }
-func (f *FollowerBackend) TransactionInfosByBlockNum(context.Context, int64) ([]*core.TransactionInfo, error) {
+func (f *FollowerBackend) TransactionInfosByBlockNum(context.Context, int64, bool) ([]*core.TransactionInfo, error) {
 	return unsupported[[]*core.TransactionInfo]()
 }
 func (f *FollowerBackend) GetLogs(context.Context, backend.LogQuery) ([]eventbus.ContractLogEvent, error) {
@@ -299,19 +299,19 @@ func (f *FollowerBackend) GetAccountResource(context.Context, tron.Address) (*ap
 func (f *FollowerBackend) GetAccountNet(context.Context, tron.Address) (*api.AccountNetMessage, error) {
 	return unsupported[*api.AccountNetMessage]()
 }
-func (f *FollowerBackend) GetDelegatedResourceV2(context.Context, tron.Address, tron.Address) (*api.DelegatedResourceList, error) {
+func (f *FollowerBackend) GetDelegatedResourceV2(context.Context, tron.Address, tron.Address, bool) (*api.DelegatedResourceList, error) {
 	return unsupported[*api.DelegatedResourceList]()
 }
-func (f *FollowerBackend) GetDelegatedResourceAccountIndexV2(context.Context, tron.Address) (*core.DelegatedResourceAccountIndex, error) {
+func (f *FollowerBackend) GetDelegatedResourceAccountIndexV2(context.Context, tron.Address, bool) (*core.DelegatedResourceAccountIndex, error) {
 	return unsupported[*core.DelegatedResourceAccountIndex]()
 }
-func (f *FollowerBackend) GetCanDelegatedMaxSize(context.Context, tron.Address, int32) (int64, error) {
+func (f *FollowerBackend) GetCanDelegatedMaxSize(context.Context, tron.Address, int32, bool) (int64, error) {
 	return unsupported[int64]()
 }
-func (f *FollowerBackend) GetAvailableUnfreezeCount(context.Context, tron.Address) (int64, error) {
+func (f *FollowerBackend) GetAvailableUnfreezeCount(context.Context, tron.Address, bool) (int64, error) {
 	return unsupported[int64]()
 }
-func (f *FollowerBackend) GetCanWithdrawUnfreezeAmount(context.Context, tron.Address, int64) (int64, error) {
+func (f *FollowerBackend) GetCanWithdrawUnfreezeAmount(context.Context, tron.Address, int64, bool) (int64, error) {
 	return unsupported[int64]()
 }
 func (f *FollowerBackend) GetContract(context.Context, tron.Address) (*core.SmartContract, error) {
@@ -323,13 +323,13 @@ func (f *FollowerBackend) GetContractInfo(context.Context, tron.Address) (*core.
 func (f *FollowerBackend) GetStorageAt(context.Context, tron.Address, tron.Hash) (tron.Hash, error) {
 	return unsupported[tron.Hash]()
 }
-func (f *FollowerBackend) GetAssetIssueByID(context.Context, string) (*core.AssetIssueContract, error) {
+func (f *FollowerBackend) GetAssetIssueByID(context.Context, string, bool) (*core.AssetIssueContract, error) {
 	return unsupported[*core.AssetIssueContract]()
 }
-func (f *FollowerBackend) ListAssetIssues(context.Context) ([]*core.AssetIssueContract, error) {
+func (f *FollowerBackend) ListAssetIssues(context.Context, bool) ([]*core.AssetIssueContract, error) {
 	return unsupported[[]*core.AssetIssueContract]()
 }
-func (f *FollowerBackend) ListWitnesses(context.Context) ([]*core.Witness, error) {
+func (f *FollowerBackend) ListWitnesses(context.Context, bool) ([]*core.Witness, error) {
 	return unsupported[[]*core.Witness]()
 }
 func (f *FollowerBackend) ListProposals(context.Context) ([]*core.Proposal, error) {
@@ -338,10 +338,10 @@ func (f *FollowerBackend) ListProposals(context.Context) ([]*core.Proposal, erro
 func (f *FollowerBackend) GetProposalByID(context.Context, int64) (*core.Proposal, error) {
 	return unsupported[*core.Proposal]()
 }
-func (f *FollowerBackend) GetReward(context.Context, tron.Address) (int64, error) {
+func (f *FollowerBackend) GetReward(context.Context, tron.Address, bool) (int64, error) {
 	return unsupported[int64]()
 }
-func (f *FollowerBackend) GetBrokerage(context.Context, tron.Address) (int64, error) {
+func (f *FollowerBackend) GetBrokerage(context.Context, tron.Address, bool) (int64, error) {
 	return unsupported[int64]()
 }
 func (f *FollowerBackend) CreateTransaction(context.Context, core.Transaction_Contract_ContractType, proto.Message, backend.BuildTxOpts) (*core.Transaction, tron.TxID, error) {

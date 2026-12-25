@@ -46,7 +46,7 @@ func (h *Handler) ethGetBlockReceipts(ctx context.Context, p params) (json.RawMe
 	if height == 0 {
 		return nullResult, nil
 	}
-	infos, err := h.b.TransactionInfosByBlockNum(ctx, height)
+	infos, err := h.b.TransactionInfosByBlockNum(ctx, height, false)
 	if err != nil {
 		return rpcErr(backend.JSONRPCError(err))
 	}

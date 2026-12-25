@@ -45,14 +45,14 @@ func (a *argsBackend) GetAccount(ctx context.Context, addr tron.Address, solid b
 	return a.FakeBackend.GetAccount(ctx, addr, solid)
 }
 
-func (a *argsBackend) GetCanDelegatedMaxSize(ctx context.Context, addr tron.Address, typ int32) (int64, error) {
+func (a *argsBackend) GetCanDelegatedMaxSize(ctx context.Context, addr tron.Address, typ int32, solid bool) (int64, error) {
 	a.resourceType = typ
-	return a.FakeBackend.GetCanDelegatedMaxSize(ctx, addr, typ)
+	return a.FakeBackend.GetCanDelegatedMaxSize(ctx, addr, typ, solid)
 }
 
-func (a *argsBackend) GetCanWithdrawUnfreezeAmount(ctx context.Context, addr tron.Address, ts int64) (int64, error) {
+func (a *argsBackend) GetCanWithdrawUnfreezeAmount(ctx context.Context, addr tron.Address, ts int64, solid bool) (int64, error) {
 	a.timestamp = ts
-	return a.FakeBackend.GetCanWithdrawUnfreezeAmount(ctx, addr, ts)
+	return a.FakeBackend.GetCanWithdrawUnfreezeAmount(ctx, addr, ts, solid)
 }
 
 var (
