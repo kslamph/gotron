@@ -281,7 +281,7 @@ func (f *FollowerBackend) TransactionByID(context.Context, tron.TxID, bool) (*co
 func (f *FollowerBackend) TransactionInfoByID(context.Context, tron.TxID, bool) (*core.TransactionInfo, error) {
 	return unsupported[*core.TransactionInfo]()
 }
-func (f *FollowerBackend) TransactionInfosByBlockNum(context.Context, int64) ([]*core.TransactionInfo, error) {
+func (f *FollowerBackend) TransactionInfosByBlockNum(context.Context, int64, bool) ([]*core.TransactionInfo, error) {
 	return unsupported[[]*core.TransactionInfo]()
 }
 func (f *FollowerBackend) GetLogs(context.Context, backend.LogQuery) ([]eventbus.ContractLogEvent, error) {

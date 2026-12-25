@@ -122,11 +122,11 @@ func (d *DevBackend) TransactionInfoByID(ctx context.Context, id tron.TxID, soli
 }
 
 // TransactionInfosByBlockNum returns a block's receipts.
-func (d *DevBackend) TransactionInfosByBlockNum(ctx context.Context, num int64) ([]*core.TransactionInfo, error) {
+func (d *DevBackend) TransactionInfosByBlockNum(ctx context.Context, num int64, solid bool) ([]*core.TransactionInfo, error) {
 	if d.mode == backend.ModeFork && num == d.first {
 		return nil, notFound("receipts of the fork anchor")
 	}
-	b, err := d.BlockByNum(ctx, num, false)
+	b, err := d.BlockByNum(ctx, num, solid)
 	if err != nil {
 		return nil, err
 	}

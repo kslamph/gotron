@@ -96,7 +96,7 @@ func reads(ctx context.Context, b Backend) map[string]func() error {
 		"BlocksByRange":              func() error { return two(b.BlocksByRange(ctx, 1, 3)) },
 		"TransactionByID":            func() error { return two(b.TransactionByID(ctx, id, false)) },
 		"TransactionInfoByID":        func() error { return two(b.TransactionInfoByID(ctx, id, false)) },
-		"TransactionInfosByBlockNum": func() error { return two(b.TransactionInfosByBlockNum(ctx, 1)) },
+		"TransactionInfosByBlockNum": func() error { return two(b.TransactionInfosByBlockNum(ctx, 1, false)) },
 		"GetAccount":                 func() error { return two(b.GetAccount(ctx, a, false)) },
 		"GetAccountByID":             func() error { return two(b.GetAccountByID(ctx, []byte("some-id-1"), false)) },
 		"GetAccountResource":         func() error { return two(b.GetAccountResource(ctx, a)) },

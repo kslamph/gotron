@@ -296,6 +296,8 @@ func TestSolidLagAndNotFound(t *testing.T) {
 	check("unsolid tx", err, backend.ErrNotFound)
 	_, err = d.TransactionInfoByID(ctx, id, true)
 	check("unsolid info", err, backend.ErrNotFound)
+	_, err = d.TransactionInfosByBlockNum(ctx, 1, true)
+	check("unsolid block infos", err, backend.ErrNotFound)
 	_, err = d.GetAccount(ctx, alice.Address(), true)
 	check("unsolid account", err, backend.ErrNotFound)
 	_, err = d.ListWitnesses(ctx, true)

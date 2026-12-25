@@ -336,13 +336,12 @@ func fetchTxInfoByID(ctx context.Context, b backend.Backend, solid bool, req *ap
 
 func fetchTxInfosByBlockNum(ctx context.Context, b backend.Backend, solid bool, req *api.NumberMessage) (*api.TransactionInfoList, error) {
 	if solid {
-		// TransactionInfosByBlockNum has no solid view; gate on the
-		// solidified block first (backend docs prescribe this).
+		// Gate on the solidified block first (backend docs prescribe this).
 		if _, err := b.BlockByNum(ctx, req.GetNum(), true); err != nil {
 			return readErr(err, &api.TransactionInfoList{})
 		}
 	}
-	infos, err := b.TransactionInfosByBlockNum(ctx, req.GetNum())
+	infos, err := b.TransactionInfosByBlockNum(ctx, req.GetNum(), solid)
 	if err != nil {
 		return readErr(err, &api.TransactionInfoList{})
 	}

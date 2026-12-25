@@ -289,10 +289,13 @@ func (f *FakeBackend) TransactionInfoByID(ctx context.Context, id tron.TxID, sol
 }
 
 // TransactionInfosByBlockNum returns receipts ordered by transaction ID.
-func (f *FakeBackend) TransactionInfosByBlockNum(ctx context.Context, num int64) ([]*core.TransactionInfo, error) {
+func (f *FakeBackend) TransactionInfosByBlockNum(ctx context.Context, num int64, solid bool) ([]*core.TransactionInfo, error) {
 	defer f.mu.Unlock()
 	if err := f.enter(ctx, "TransactionInfosByBlockNum"); err != nil {
 		return nil, err
+	}
+	if solid && num > f.SolidHeight {
+		return nil, Errorf(ErrNotFound, "block %d is not solid", num)
 	}
 	var out []*core.TransactionInfo
 	for _, i := range f.Infos {

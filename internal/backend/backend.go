@@ -63,9 +63,10 @@ type ChainReader interface {
 	BlocksByRange(ctx context.Context, start, end int64) ([]*core.Block, error)
 	TransactionByID(ctx context.Context, id tron.TxID, solid bool) (*core.Transaction, error)
 	TransactionInfoByID(ctx context.Context, id tron.TxID, solid bool) (*core.TransactionInfo, error)
-	// TransactionInfosByBlockNum has no solid view: a solidity gateway
-	// first checks num with BlockByNum(ctx, num, true).
-	TransactionInfosByBlockNum(ctx context.Context, num int64) ([]*core.TransactionInfo, error)
+	// TransactionInfosByBlockNum with solid=true is for a solidity gateway,
+	// which also checks num with BlockByNum(ctx, num, true): an upstream
+	// may answer a block it does not have with an empty list.
+	TransactionInfosByBlockNum(ctx context.Context, num int64, solid bool) ([]*core.TransactionInfo, error)
 }
 
 // StateReader reads account, resource, contract, asset and governance state.

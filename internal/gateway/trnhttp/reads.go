@@ -171,7 +171,7 @@ func (c *req) dispatch(w http.ResponseWriter) {
 				return
 			}
 		}
-		infos, err := b.TransactionInfosByBlockNum(ctx, num)
+		infos, err := b.TransactionInfosByBlockNum(ctx, num, c.solid)
 		if err != nil {
 			c.writeReadErr(w, err)
 			return

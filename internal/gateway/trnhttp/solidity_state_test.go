@@ -14,6 +14,7 @@ import (
 	"github.com/kslamph/gotron/pb/core"
 
 	"google.golang.org/grpc"
+	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/status"
 	"google.golang.org/protobuf/proto"
 )
@@ -231,5 +232,49 @@ func TestSolidityByNumberAboveLocalSolid(t *testing.T) {
 	}
 	if len(full.calls)+len(solid.calls) != 0 {
 		t.Errorf("upstream calls: full %v, solidity %v", full.calls, solid.calls)
+	}
+}
+
+// Receipts of a solid block come only from the solidity upstream, which is
+// enough on its own.
+func TestSolidityReceiptsByBlockNumUpstream(t *testing.T) {
+	const num = 7
+	local := stateless(t)
+	local.Blocks = []*core.Block{{BlockHeader: &core.BlockHeader{RawData: &core.BlockHeaderRaw{Number: num}}}}
+	local.SolidHeight = num
+	local.Fail["TransactionInfosByBlockNum"] = backend.ErrUnsupportedInFollowerMode
+	ctx := context.Background()
+	req := &api.NumberMessage{Num: num}
+	const url = "/walletsolidity/gettransactioninfobyblocknum?num=7"
+	for _, withFull := range []bool{true, false} {
+		full, solid := &stateConn{marker: 1111111}, &stateConn{marker: 2222222}
+		var up api.WalletClient
+		if withFull {
+			up = api.NewWalletClient(full)
+		}
+		b := backend.WithUpstreamFallback(local, up, api.NewWalletSolidityClient(solid))
+		code, body, _ := do(t, NewHandler(b), "GET", url, "")
+		if code != 200 || !strings.Contains(string(body), "2222222") {
+			t.Errorf("full=%v %s: %d %s", withFull, url, code, body)
+		}
+		m, err := trngrpc.NewWalletSolidityServer(b).GetTransactionInfoByBlockNum(ctx, req)
+		if err != nil || !strings.Contains(fmt.Sprint(m), "2222222") {
+			t.Errorf("full=%v GetTransactionInfoByBlockNum: %v %v", withFull, m, err)
+		}
+		if len(full.calls) != 0 {
+			t.Errorf("solidity receipts reached the full node: %v", full.calls)
+		}
+	}
+
+	full := &stateConn{marker: 1111111}
+	b := backend.WithUpstreamFallback(local, api.NewWalletClient(full), nil)
+	if _, body, m := do(t, NewHandler(b), "GET", url, ""); m["Error"] == nil {
+		t.Errorf("without a solidity upstream: %s", body)
+	}
+	if m, err := trngrpc.NewWalletSolidityServer(b).GetTransactionInfoByBlockNum(ctx, req); status.Code(err) != codes.Unavailable {
+		t.Errorf("without a solidity upstream: %v %v", m, err)
+	}
+	if len(full.calls) != 0 {
+		t.Errorf("solidity receipts reached the full node: %v", full.calls)
 	}
 }

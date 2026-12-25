@@ -159,7 +159,7 @@ func TestRestartContinuesChain(t *testing.T) {
 			if err != nil || !proto.Equal(gotInfo, info) {
 				t.Fatal("old receipt", err)
 			}
-			infos, err := d.TransactionInfosByBlockNum(ctx, info.BlockNumber)
+			infos, err := d.TransactionInfosByBlockNum(ctx, info.BlockNumber, false)
 			if err != nil || len(infos) != 1 {
 				t.Fatal("old block receipts", infos, err)
 			}

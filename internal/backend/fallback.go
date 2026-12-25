@@ -281,12 +281,20 @@ func (f *fallback) TransactionInfoByID(ctx context.Context, id tron.TxID, solid 
 	return route(ctx, v, err, remote)
 }
 
-func (f *fallback) TransactionInfosByBlockNum(ctx context.Context, num int64) ([]*core.TransactionInfo, error) {
-	v, err := f.local.TransactionInfosByBlockNum(ctx, num)
-	return route(ctx, v, err, when(f.up != nil, func() ([]*core.TransactionInfo, error) {
-		r, err := f.up.GetTransactionInfoByBlockNum(ctx, &api.NumberMessage{Num: num})
+func (f *fallback) TransactionInfosByBlockNum(ctx context.Context, num int64, solid bool) ([]*core.TransactionInfo, error) {
+	v, err := f.local.TransactionInfosByBlockNum(ctx, num, solid)
+	req := &api.NumberMessage{Num: num}
+	remote := when(f.up != nil, func() ([]*core.TransactionInfo, error) {
+		r, err := f.up.GetTransactionInfoByBlockNum(ctx, req)
 		return r.GetTransactionInfo(), err
-	}))
+	})
+	if solid {
+		remote = when(f.sol != nil, func() ([]*core.TransactionInfo, error) {
+			r, err := f.sol.GetTransactionInfoByBlockNum(ctx, req)
+			return r.GetTransactionInfo(), err
+		})
+	}
+	return route(ctx, v, err, remote)
 }
 
 // State reads.
