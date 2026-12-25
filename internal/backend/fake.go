@@ -189,6 +189,16 @@ func (f *FakeBackend) ChainParameters(ctx context.Context) ([]*core.ChainParamet
 	return list(f, ctx, "ChainParameters", &f.Params)
 }
 
+// PriceHistory computes from Params and Blocks, for either view.
+func (f *FakeBackend) PriceHistory(ctx context.Context, kind PriceKind, _ bool) (string, error) {
+	err := f.enter(ctx, "PriceHistory")
+	f.mu.Unlock()
+	if err != nil {
+		return "", err
+	}
+	return HeadPrices(ctx, f, kind.ParamKeys()...)
+}
+
 func (f *FakeBackend) ListNodes(ctx context.Context) ([]*api.Node, error) {
 	return list(f, ctx, "ListNodes", &f.Nodes)
 }

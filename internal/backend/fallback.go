@@ -173,6 +173,23 @@ func (f *fallback) ChainParameters(ctx context.Context) ([]*core.ChainParameters
 	}))
 }
 
+// PriceHistory computes the head price here. The solid history is the
+// solidity upstream's, as it is.
+func (f *fallback) PriceHistory(ctx context.Context, kind PriceKind, solid bool) (string, error) {
+	if !solid {
+		return HeadPrices(ctx, f, kind.ParamKeys()...)
+	}
+	v, err := f.local.PriceHistory(ctx, kind, true)
+	return route(ctx, v, err, when(f.sol != nil, func() (string, error) {
+		get := f.sol.GetBandwidthPrices
+		if kind == EnergyPrice {
+			get = f.sol.GetEnergyPrices
+		}
+		r, err := get(ctx, &api.EmptyMessage{})
+		return r.GetPrices(), err
+	}))
+}
+
 func (f *fallback) NowBlock(ctx context.Context, solid bool) (*core.Block, error) {
 	v, err := f.local.NowBlock(ctx, solid)
 	remote := when(f.up != nil, func() (*core.Block, error) {

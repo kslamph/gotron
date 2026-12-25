@@ -112,37 +112,54 @@ func (d *DevBackend) checkSolidState(solid bool) error {
 // treat a missing entry as bad metadata rather than a zero price.
 func (d *DevBackend) ChainParameters(ctx context.Context) ([]*core.ChainParameters_ChainParameter, error) {
 	return query(d, ctx, func() ([]*core.ChainParameters_ChainParameter, error) {
-		params := d.db.ChainParameters()
-		if _, ok := params["getEnergyFee"]; !ok {
-			params["getEnergyFee"] = d.energyFee()
-		}
-		// Bandwidth per-byte fee: the actuator's transactionFee default.
-		if !hasAnyParam(params, "getBandwidthFee", "bandwidthFee", "getTransactionFee") {
-			params["getTransactionFee"] = d.param(1000, "TRANSACTION_FEE", "transactionFee", "getTransactionFee")
-		}
-		if !hasAnyParam(params, "getMemoFee", "memoFee", "MEMO_FEE") {
-			params["getMemoFee"] = d.param(1000, "MEMO_FEE", "memoFee", "getMemoFee")
-		}
-		if !hasAnyParam(params, "getUpdateAccountPermissionFee", "UPDATE_ACCOUNT_PERMISSION_FEE", "updateAccountPermissionFee") {
-			params["getUpdateAccountPermissionFee"] = d.param(100_000_000, "UPDATE_ACCOUNT_PERMISSION_FEE", "updateAccountPermissionFee", "getUpdateAccountPermissionFee")
-		}
-		if !hasAnyParam(params, "getMultiSignFee", "MULTI_SIGN_FEE", "multiSignFee") {
-			params["getMultiSignFee"] = d.param(1_000_000, "MULTI_SIGN_FEE", "multiSignFee", "getMultiSignFee")
-		}
-		if !hasAnyParam(params, "getUnfreezeDelayDays", "unfreezeDelayDays", "UNFREEZE_DELAY_DAYS") {
-			params["getUnfreezeDelayDays"] = d.param(14, "unfreezeDelayDays", "getUnfreezeDelayDays", "UNFREEZE_DELAY_DAYS")
-		}
-		keys := make([]string, 0, len(params))
-		for k := range params {
-			keys = append(keys, k)
-		}
-		sort.Strings(keys)
-		out := make([]*core.ChainParameters_ChainParameter, len(keys))
-		for i, k := range keys {
-			out[i] = &core.ChainParameters_ChainParameter{Key: k, Value: params[k]}
-		}
-		return out, nil
+		return d.chainParameters(), nil
 	})
+}
+
+// PriceHistory holds only the current price, stamped with the head's time.
+func (d *DevBackend) PriceHistory(ctx context.Context, kind backend.PriceKind, solid bool) (string, error) {
+	return query(d, ctx, func() (string, error) {
+		if err := d.checkSolidState(solid); err != nil {
+			return "", err
+		}
+		return backend.FormatPrices(d.chainParameters(), kind.ParamKeys(), func() (*core.Block, error) {
+			return d.NowBlock(ctx, false) // does not take d.mu
+		})
+	})
+}
+
+// chainParameters is ChainParameters with d.mu held.
+func (d *DevBackend) chainParameters() []*core.ChainParameters_ChainParameter {
+	params := d.db.ChainParameters()
+	if _, ok := params["getEnergyFee"]; !ok {
+		params["getEnergyFee"] = d.energyFee()
+	}
+	// Bandwidth per-byte fee: the actuator's transactionFee default.
+	if !hasAnyParam(params, "getBandwidthFee", "bandwidthFee", "getTransactionFee") {
+		params["getTransactionFee"] = d.param(1000, "TRANSACTION_FEE", "transactionFee", "getTransactionFee")
+	}
+	if !hasAnyParam(params, "getMemoFee", "memoFee", "MEMO_FEE") {
+		params["getMemoFee"] = d.param(1000, "MEMO_FEE", "memoFee", "getMemoFee")
+	}
+	if !hasAnyParam(params, "getUpdateAccountPermissionFee", "UPDATE_ACCOUNT_PERMISSION_FEE", "updateAccountPermissionFee") {
+		params["getUpdateAccountPermissionFee"] = d.param(100_000_000, "UPDATE_ACCOUNT_PERMISSION_FEE", "updateAccountPermissionFee", "getUpdateAccountPermissionFee")
+	}
+	if !hasAnyParam(params, "getMultiSignFee", "MULTI_SIGN_FEE", "multiSignFee") {
+		params["getMultiSignFee"] = d.param(1_000_000, "MULTI_SIGN_FEE", "multiSignFee", "getMultiSignFee")
+	}
+	if !hasAnyParam(params, "getUnfreezeDelayDays", "unfreezeDelayDays", "UNFREEZE_DELAY_DAYS") {
+		params["getUnfreezeDelayDays"] = d.param(14, "unfreezeDelayDays", "getUnfreezeDelayDays", "UNFREEZE_DELAY_DAYS")
+	}
+	keys := make([]string, 0, len(params))
+	for k := range params {
+		keys = append(keys, k)
+	}
+	sort.Strings(keys)
+	out := make([]*core.ChainParameters_ChainParameter, len(keys))
+	for i, k := range keys {
+		out[i] = &core.ChainParameters_ChainParameter{Key: k, Value: params[k]}
+	}
+	return out
 }
 
 // energyFee mirrors the actuator's price of one energy unit.

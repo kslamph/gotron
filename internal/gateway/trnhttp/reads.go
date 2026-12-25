@@ -59,10 +59,10 @@ func (c *req) dispatch(w http.ResponseWriter) {
 		c.marshalMsg(w, &core.ChainParameters{ChainParameter: v})
 
 	case "getenergyprices":
-		c.price(w, []string{"getEnergyFee", "EnergyFee"}, 420)
+		c.price(w, backend.EnergyPrice, []string{"getEnergyFee", "EnergyFee"}, 420)
 
 	case "getbandwidthprices":
-		c.price(w, []string{"getBandwidthFee", "BandwidthFee", "getTransactionFee"}, 1000)
+		c.price(w, backend.BandwidthPrice, []string{"getBandwidthFee", "BandwidthFee", "getTransactionFee"}, 1000)
 
 	case "getnowblock":
 		blk, err := b.NowBlock(ctx, c.solid)
@@ -533,10 +533,19 @@ func (c *req) marshalBlockList(w http.ResponseWriter, blocks []*core.Block) {
 	c.writeOK(w, out)
 }
 
-// price derives a price-history response from the current chain parameter:
-// the backend has no price-history API, so the
-// single current fee is reported as a one-entry "0:<fee>" history.
-func (c *req) price(w http.ResponseWriter, keys []string, def int64) {
+// price answers the solidity routes with the backend's price history. The
+// /wallet routes report the current chain parameter, or def when it is unset,
+// as a one-entry "0:<fee>" history.
+func (c *req) price(w http.ResponseWriter, kind backend.PriceKind, keys []string, def int64) {
+	if c.solid {
+		v, err := c.h.b.PriceHistory(c.r.Context(), kind, true)
+		if err != nil {
+			c.writeReadErr(w, err)
+			return
+		}
+		c.marshalMsg(w, &api.PricesResponseMessage{Prices: v})
+		return
+	}
 	params, err := c.h.b.ChainParameters(c.r.Context())
 	if err != nil {
 		c.writeReadErr(w, err)

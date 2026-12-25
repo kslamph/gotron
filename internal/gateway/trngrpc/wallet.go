@@ -692,15 +692,19 @@ func (s *WalletServer) GetBrokerageInfo(ctx context.Context, req *api.BytesMessa
 // --- prices ---
 
 func (s *WalletServer) GetEnergyPrices(ctx context.Context, req *api.EmptyMessage) (*api.PricesResponseMessage, error) {
-	return prices(ctx, s.b, energyKeys...)
+	return prices(ctx, s.b, backend.EnergyPrice, false)
 }
 
 func (s *WalletServer) GetBandwidthPrices(ctx context.Context, req *api.EmptyMessage) (*api.PricesResponseMessage, error) {
-	return prices(ctx, s.b, bandwidthKeys...)
+	return prices(ctx, s.b, backend.BandwidthPrice, false)
 }
 
 func (s *WalletServer) GetMemoFee(ctx context.Context, req *api.EmptyMessage) (*api.PricesResponseMessage, error) {
-	return prices(ctx, s.b, memoKeys...)
+	v, err := MemoFeePrices(ctx, s.b)
+	if err != nil {
+		return readErr(err, &api.PricesResponseMessage{})
+	}
+	return v, nil
 }
 
 // --- broadcast ---

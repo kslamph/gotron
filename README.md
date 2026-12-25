@@ -157,8 +157,7 @@ Further upstreams are set in YAML only: contract storage reads such as
 `fallback.grpc_solidity`, and the gRPC upstreams use TLS only with
 `fallback.tls: true`. State and receipt queries on `/walletsolidity` and
 `WalletSolidity` are forwarded only to the solidity gRPC upstream
-(`fallback.grpc_solidity`) and fail without it; the price queries are the
-exception and use the full node.
+(`fallback.grpc_solidity`) and fail without it.
 
 - Logs and forwarded state are the upstream's word; the follower cannot verify
   them.

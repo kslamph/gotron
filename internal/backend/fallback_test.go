@@ -58,7 +58,7 @@ func (s *fakeStorage) StorageAt(context.Context, forkfetch.Address, forkfetch.Ha
 }
 
 var allReads = []string{
-	"ChainParameters", "NowBlock", "BlockByNum", "BlockByID", "BlocksByRange", "TransactionByID",
+	"ChainParameters", "PriceHistory", "NowBlock", "BlockByNum", "BlockByID", "BlocksByRange", "TransactionByID",
 	"TransactionInfoByID", "TransactionInfosByBlockNum", "GetAccount", "GetAccountByID", "GetAccountResource", "GetAccountNet",
 	"GetDelegatedResourceV2", "GetDelegatedResourceAccountIndexV2", "GetCanDelegatedMaxSize",
 	"GetAvailableUnfreezeCount", "GetCanWithdrawUnfreezeAmount", "GetContract", "GetContractInfo",
@@ -90,6 +90,7 @@ func reads(ctx context.Context, b Backend) map[string]func() error {
 	a, id := testAddr, tron.TxID{1}
 	return map[string]func() error{
 		"ChainParameters":            func() error { return two(b.ChainParameters(ctx)) },
+		"PriceHistory":               func() error { return two(b.PriceHistory(ctx, EnergyPrice, false)) },
 		"NowBlock":                   func() error { return two(b.NowBlock(ctx, false)) },
 		"BlockByNum":                 func() error { return two(b.BlockByNum(ctx, 1, false)) },
 		"BlockByID":                  func() error { return two(b.BlockByID(ctx, testRef())) },
@@ -133,7 +134,7 @@ func reads(ctx context.Context, b Backend) map[string]func() error {
 
 func TestFallbackRoutesEveryRead(t *testing.T) {
 	want := map[string]string{
-		"ChainParameters": "Wallet/GetChainParameters", "NowBlock": "Wallet/GetNowBlock",
+		"ChainParameters": "Wallet/GetChainParameters", "PriceHistory": "Wallet/GetChainParameters", "NowBlock": "Wallet/GetNowBlock",
 		"BlockByNum": "Wallet/GetBlockByNum", "BlockByID": "Wallet/GetBlockById",
 		"BlocksByRange": "Wallet/GetBlockByLimitNext", "TransactionByID": "Wallet/GetTransactionById",
 		"TransactionInfoByID": "Wallet/GetTransactionInfoById", "TransactionInfosByBlockNum": "Wallet/GetTransactionInfoByBlockNum",

@@ -308,6 +308,10 @@ func TestSolidLagAndNotFound(t *testing.T) {
 	check("unsolid reward", err, backend.ErrNotFound)
 	_, err = d.GetBrokerage(ctx, alice.Address(), true)
 	check("unsolid brokerage", err, backend.ErrNotFound)
+	_, err = d.PriceHistory(ctx, backend.EnergyPrice, true)
+	check("unsolid prices", err, backend.ErrNotFound)
+	_, err = d.PriceHistory(ctx, backend.EnergyPrice, false)
+	check("head prices", err, nil)
 	if _, err := d.Mine(ctx, 2, 0); err != nil {
 		t.Fatal(err)
 	}
