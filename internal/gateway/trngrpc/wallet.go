@@ -189,20 +189,20 @@ func fetchBlock(ctx context.Context, b backend.Backend, solid bool, req *api.Blo
 		}
 		blk, err = b.BlockByNum(ctx, n, solid)
 	} else if id, perr := tron.ParseBlockIDHex(s); perr == nil {
-		blk, err = b.BlockByID(ctx, id)
-		if err == nil && solid {
+		if solid {
 			// BlockByID has no solid view in the backend; gate on the
-			// solid head height instead of serving newer blocks.
+			// height embedded in the ID instead of serving newer blocks.
 			head, herr := b.NowBlock(ctx, true)
 			switch {
-			case herr == nil && blockNumOf(blk) > blockNumOf(head):
+			case errors.Is(herr, backend.ErrNotFound): // no solidified block readable: never serve head as solid
 				return &api.BlockExtention{}, nil
-			case herr != nil && !errors.Is(herr, backend.ErrNotFound):
+			case herr != nil:
 				return nil, backend.GRPCError(herr)
-			case herr != nil: // no solidified block readable: never serve head as solid
-				return &api.BlockExtention{}, nil
+			case id.Height() > uint64(blockNumOf(head)):
+				return nil, backend.GRPCError(backend.Errorf(backend.ErrInvalidArgument, "id must be legal block hash"))
 			}
 		}
+		blk, err = b.BlockByID(ctx, id)
 	} else {
 		return nil, backend.GRPCError(backend.Errorf(backend.ErrInvalidArgument,
 			"IdOrNum %q is neither a block number nor a 64-char hex block id", req.GetIdOrNum()))

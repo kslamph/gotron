@@ -419,7 +419,6 @@ func TestRegressionEmptyAnswers(t *testing.T) {
 		"solid block above":     bind(f.s.GetBlockByNum, &api.NumberMessage{Num: 2}),
 		"solid block2 above":    bind(f.s.GetBlockByNum2, &api.NumberMessage{Num: 2}),
 		"solid GetBlock num":    bind(f.s.GetBlock, block("2")),
-		"solid GetBlock id":     bind(f.s.GetBlock, block(hex.EncodeToString(wantBlockID(t, f.blk2)))),
 		"solid tx above":        bind(f.s.GetTransactionById, above),
 		"solid info above":      bind(f.s.GetTransactionInfoById, above),
 		"solid infos above":     bind(f.s.GetTransactionInfoByBlockNum, &api.NumberMessage{Num: 2}),
@@ -459,6 +458,32 @@ func TestRegressionEmptyAnswers(t *testing.T) {
 	n, err := f.s.GetTransactionCountByBlockNum(context.Background(), &api.NumberMessage{Num: 2})
 	if err != nil || n.GetNum() > 0 {
 		t.Errorf("solid count above solid height: %v %v", n, err)
+	}
+}
+
+// java-tron's Wallet.getBlock rejects a hash whose height is above the head of
+// the view it reads, whether or not such a block exists.
+func TestRegressionSolidBlockByID(t *testing.T) {
+	f := setupReg(t)
+	get := func(id []byte) (*api.BlockExtention, error) {
+		return f.s.GetBlock(context.Background(), &api.BlockReq{IdOrNum: hex.EncodeToString(id), Detail: true})
+	}
+	above := wantBlockID(t, f.blk2)
+	unknown := func(height uint64) []byte {
+		id := make([]byte, 32)
+		binary.BigEndian.PutUint64(id, height)
+		id[31] = 0xab // not a decimal number
+		return id
+	}
+	for name, id := range map[string][]byte{"known": above, "unknown": unknown(3), "negative height": unknown(1 << 63)} {
+		if got, err := get(id); status.Code(err) != codes.InvalidArgument {
+			t.Errorf("%s above solid: got %v, err %v; want InvalidArgument", name, got, err)
+		}
+	}
+	for _, height := range []uint64{0, 1} {
+		if got, err := get(unknown(height)); err != nil || !proto.Equal(got, &api.BlockExtention{}) {
+			t.Errorf("unknown at height %d: got %v, err %v; want empty", height, got, err)
+		}
 	}
 }
 
