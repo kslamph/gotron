@@ -611,7 +611,9 @@ func TestRegressionBlockRanges(t *testing.T) {
 		{1, 149, 1, codes.OK},
 		{3, 147, 3, codes.OK},
 		{99, 51, 99, codes.OK},
-		{101, 0, 0, codes.InvalidArgument},
+		// java-tron requires num < 100 and answers empty otherwise.
+		{100, 0, 0, codes.OK},
+		{101, 0, 0, codes.OK},
 	} {
 		req := &api.NumberMessage{Num: c.n}
 		l, err := f.w.GetBlockByLatestNum(ctx, req)

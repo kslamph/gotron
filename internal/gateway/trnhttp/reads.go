@@ -714,7 +714,8 @@ func (c *req) blockByLatestNum(w http.ResponseWriter) {
 		c.writeErr(w, err)
 		return
 	}
-	if num <= 0 {
+	// GetBlockByLatestNumServlet: 0 < num < 100.
+	if num <= 0 || num >= backend.MaxBlockRange {
 		c.writeOK(w, []byte("{}"))
 		return
 	}

@@ -242,9 +242,10 @@ func (s *WalletServer) GetBlockByLimitNext2(ctx context.Context, req *api.BlockL
 }
 
 // latestRange resolves "last n blocks" against the head: [head-n+1, head+1),
-// clamped at 0. Heights above the head are omitted by BlocksByRange.
+// clamped at 0. Heights above the head are omitted by BlocksByRange. As in
+// java-tron, ok is false unless 0 < n < 100.
 func latestRange(ctx context.Context, b backend.Backend, solid bool, n int64) (int64, int64, bool, error) {
-	if n <= 0 {
+	if n <= 0 || n >= backend.MaxBlockRange {
 		return 0, 0, false, nil
 	}
 	headBlk, err := b.NowBlock(ctx, solid)
@@ -258,9 +259,6 @@ func latestRange(ctx context.Context, b backend.Backend, solid bool, n int64) (i
 	start := max(end-n, 0)
 	if start >= end {
 		return 0, 0, false, nil
-	}
-	if err := backend.CheckBlockRange(start, end); err != nil {
-		return 0, 0, false, err
 	}
 	return start, end, true, nil
 }

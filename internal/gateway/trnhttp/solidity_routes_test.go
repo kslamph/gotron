@@ -45,3 +45,14 @@ func TestSoliditySurface(t *testing.T) {
 		}
 	}
 }
+
+// GetBlockByLatestNumServlet answers {} unless 0 < num < 100.
+func TestBlockByLatestNumLimit(t *testing.T) {
+	_, h := chain(t)
+	for _, p := range []string{"/wallet/", "/walletsolidity/"} {
+		url := p + "getblockbylatestnum"
+		contains(t, h, "GET", url+"?num=99", "", `"block":[`)
+		expect(t, h, "GET", url+"?num=100", "", 200, `{}`)
+		expect(t, h, "POST", url, `{"num":100}`, 200, `{}`)
+	}
+}
