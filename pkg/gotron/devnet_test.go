@@ -84,14 +84,14 @@ func TestDevnetLifecycle(t *testing.T) {
 	send(t, n, aliceKey, core.Transaction_Contract_UnfreezeBalanceV2Contract, &core.UnfreezeBalanceV2Contract{
 		OwnerAddress: alice.Bytes(), UnfreezeBalance: 1_000_000_000, Resource: core.ResourceCode_BANDWIDTH,
 	}, 0)
-	if got := must(served.GetCanWithdrawUnfreezeAmount(ctx, alice, 0)); got != 0 {
+	if got := must(served.GetCanWithdrawUnfreezeAmount(ctx, alice, 0, false)); got != 0 {
 		t.Fatalf("withdrawable early: %d", got)
 	}
 	const fortnight = 15 * 24 * 3600 * 1000
 	if off := must(admin.IncreaseTime(ctx, fortnight)); off != fortnight {
 		t.Fatalf("offset %d", off)
 	}
-	if got := must(served.GetCanWithdrawUnfreezeAmount(ctx, alice, 0)); got != 1_000_000_000 {
+	if got := must(served.GetCanWithdrawUnfreezeAmount(ctx, alice, 0, false)); got != 1_000_000_000 {
 		t.Fatalf("withdrawable %d", got)
 	}
 	wid := send(t, n, aliceKey, core.Transaction_Contract_WithdrawExpireUnfreezeContract,

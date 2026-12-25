@@ -304,7 +304,8 @@ func (f *FakeBackend) TransactionInfosByBlockNum(ctx context.Context, num int64)
 	return out, nil
 }
 
-// GetAccount serves the same data for the head and solid views.
+// GetAccount serves the same data for the head and solid views, as do the
+// other state reads taking solid.
 func (f *FakeBackend) GetAccount(ctx context.Context, a tron.Address, _ bool) (*core.Account, error) {
 	return found(f, ctx, "GetAccount", f.Accounts, a)
 }
@@ -331,23 +332,23 @@ func (f *FakeBackend) GetAccountNet(ctx context.Context, a tron.Address) (*api.A
 	return found(f, ctx, "GetAccountNet", f.Nets, a)
 }
 
-func (f *FakeBackend) GetDelegatedResourceV2(ctx context.Context, from, to tron.Address) (*api.DelegatedResourceList, error) {
+func (f *FakeBackend) GetDelegatedResourceV2(ctx context.Context, from, to tron.Address, _ bool) (*api.DelegatedResourceList, error) {
 	return found(f, ctx, "GetDelegatedResourceV2", f.Delegated, [2]tron.Address{from, to})
 }
 
-func (f *FakeBackend) GetDelegatedResourceAccountIndexV2(ctx context.Context, a tron.Address) (*core.DelegatedResourceAccountIndex, error) {
+func (f *FakeBackend) GetDelegatedResourceAccountIndexV2(ctx context.Context, a tron.Address, _ bool) (*core.DelegatedResourceAccountIndex, error) {
 	return found(f, ctx, "GetDelegatedResourceAccountIndexV2", f.DelegatedIndex, a)
 }
 
-func (f *FakeBackend) GetCanDelegatedMaxSize(ctx context.Context, a tron.Address, _ int32) (int64, error) {
+func (f *FakeBackend) GetCanDelegatedMaxSize(ctx context.Context, a tron.Address, _ int32, _ bool) (int64, error) {
 	return number(f, ctx, "GetCanDelegatedMaxSize", f.CanDelegate, a)
 }
 
-func (f *FakeBackend) GetAvailableUnfreezeCount(ctx context.Context, a tron.Address) (int64, error) {
+func (f *FakeBackend) GetAvailableUnfreezeCount(ctx context.Context, a tron.Address, _ bool) (int64, error) {
 	return number(f, ctx, "GetAvailableUnfreezeCount", f.UnfreezeCount, a)
 }
 
-func (f *FakeBackend) GetCanWithdrawUnfreezeAmount(ctx context.Context, a tron.Address, _ int64) (int64, error) {
+func (f *FakeBackend) GetCanWithdrawUnfreezeAmount(ctx context.Context, a tron.Address, _ int64, _ bool) (int64, error) {
 	return number(f, ctx, "GetCanWithdrawUnfreezeAmount", f.WithdrawAmount, a)
 }
 
@@ -368,7 +369,7 @@ func (f *FakeBackend) GetStorageAt(ctx context.Context, a tron.Address, slot tro
 	return f.Storage[a][slot], nil
 }
 
-func (f *FakeBackend) GetAssetIssueByID(ctx context.Context, id string) (*core.AssetIssueContract, error) {
+func (f *FakeBackend) GetAssetIssueByID(ctx context.Context, id string, _ bool) (*core.AssetIssueContract, error) {
 	defer f.mu.Unlock()
 	if err := f.enter(ctx, "GetAssetIssueByID"); err != nil {
 		return nil, err
@@ -381,11 +382,11 @@ func (f *FakeBackend) GetAssetIssueByID(ctx context.Context, id string) (*core.A
 	return nil, Errorf(ErrNotFound, "asset %s", id)
 }
 
-func (f *FakeBackend) ListAssetIssues(ctx context.Context) ([]*core.AssetIssueContract, error) {
+func (f *FakeBackend) ListAssetIssues(ctx context.Context, _ bool) ([]*core.AssetIssueContract, error) {
 	return list(f, ctx, "ListAssetIssues", &f.Assets)
 }
 
-func (f *FakeBackend) ListWitnesses(ctx context.Context) ([]*core.Witness, error) {
+func (f *FakeBackend) ListWitnesses(ctx context.Context, _ bool) ([]*core.Witness, error) {
 	return list(f, ctx, "ListWitnesses", &f.Witnesses)
 }
 
@@ -406,11 +407,11 @@ func (f *FakeBackend) GetProposalByID(ctx context.Context, id int64) (*core.Prop
 	return nil, Errorf(ErrNotFound, "proposal %d", id)
 }
 
-func (f *FakeBackend) GetReward(ctx context.Context, a tron.Address) (int64, error) {
+func (f *FakeBackend) GetReward(ctx context.Context, a tron.Address, _ bool) (int64, error) {
 	return number(f, ctx, "GetReward", f.Rewards, a)
 }
 
-func (f *FakeBackend) GetBrokerage(ctx context.Context, a tron.Address) (int64, error) {
+func (f *FakeBackend) GetBrokerage(ctx context.Context, a tron.Address, _ bool) (int64, error) {
 	return number(f, ctx, "GetBrokerage", f.Brokerages, a)
 }
 

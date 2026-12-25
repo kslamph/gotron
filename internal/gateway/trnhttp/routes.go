@@ -179,7 +179,7 @@ func (c *req) assetIssueByAccount(w http.ResponseWriter) {
 		c.writeErr(w, err)
 		return
 	}
-	v, err := trngrpc.AssetIssuesByOwner(c.r.Context(), c.h.b, addr)
+	v, err := trngrpc.AssetIssuesByOwner(c.r.Context(), c.h.b, c.solid, addr)
 	if err != nil {
 		c.writeReadErr(w, err)
 		return
@@ -202,7 +202,7 @@ func (c *req) assetIssueListByName(w http.ResponseWriter) {
 			return
 		}
 	}
-	v, err := trngrpc.AssetIssuesByName(c.r.Context(), c.h.b, name)
+	v, err := trngrpc.AssetIssuesByName(c.r.Context(), c.h.b, c.solid, name)
 	if err != nil {
 		c.writeReadErr(w, err)
 		return
@@ -240,7 +240,7 @@ func (c *req) paginatedWitnesses(w http.ResponseWriter) {
 	if !ok {
 		return
 	}
-	v, err := c.h.b.ListWitnesses(c.r.Context())
+	v, err := c.h.b.ListWitnesses(c.r.Context(), c.solid)
 	if err != nil {
 		c.writeReadErr(w, err)
 		return

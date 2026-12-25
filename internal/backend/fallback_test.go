@@ -101,23 +101,23 @@ func reads(ctx context.Context, b Backend) map[string]func() error {
 		"GetAccountByID":             func() error { return two(b.GetAccountByID(ctx, []byte("some-id-1"), false)) },
 		"GetAccountResource":         func() error { return two(b.GetAccountResource(ctx, a)) },
 		"GetAccountNet":              func() error { return two(b.GetAccountNet(ctx, a)) },
-		"GetDelegatedResourceV2":     func() error { return two(b.GetDelegatedResourceV2(ctx, a, a)) },
+		"GetDelegatedResourceV2":     func() error { return two(b.GetDelegatedResourceV2(ctx, a, a, false)) },
 		"GetDelegatedResourceAccountIndexV2": func() error {
-			return two(b.GetDelegatedResourceAccountIndexV2(ctx, a))
+			return two(b.GetDelegatedResourceAccountIndexV2(ctx, a, false))
 		},
-		"GetCanDelegatedMaxSize":       func() error { return two(b.GetCanDelegatedMaxSize(ctx, a, 1)) },
-		"GetAvailableUnfreezeCount":    func() error { return two(b.GetAvailableUnfreezeCount(ctx, a)) },
-		"GetCanWithdrawUnfreezeAmount": func() error { return two(b.GetCanWithdrawUnfreezeAmount(ctx, a, 9)) },
+		"GetCanDelegatedMaxSize":       func() error { return two(b.GetCanDelegatedMaxSize(ctx, a, 1, false)) },
+		"GetAvailableUnfreezeCount":    func() error { return two(b.GetAvailableUnfreezeCount(ctx, a, false)) },
+		"GetCanWithdrawUnfreezeAmount": func() error { return two(b.GetCanWithdrawUnfreezeAmount(ctx, a, 9, false)) },
 		"GetContract":                  func() error { return two(b.GetContract(ctx, a)) },
 		"GetContractInfo":              func() error { return two(b.GetContractInfo(ctx, a)) },
 		"GetStorageAt":                 func() error { return two(b.GetStorageAt(ctx, a, tron.Hash{})) },
-		"GetAssetIssueByID":            func() error { return two(b.GetAssetIssueByID(ctx, "1000001")) },
-		"ListAssetIssues":              func() error { return two(b.ListAssetIssues(ctx)) },
-		"ListWitnesses":                func() error { return two(b.ListWitnesses(ctx)) },
+		"GetAssetIssueByID":            func() error { return two(b.GetAssetIssueByID(ctx, "1000001", false)) },
+		"ListAssetIssues":              func() error { return two(b.ListAssetIssues(ctx, false)) },
+		"ListWitnesses":                func() error { return two(b.ListWitnesses(ctx, false)) },
 		"ListProposals":                func() error { return two(b.ListProposals(ctx)) },
 		"GetProposalByID":              func() error { return two(b.GetProposalByID(ctx, 3)) },
-		"GetReward":                    func() error { return two(b.GetReward(ctx, a)) },
-		"GetBrokerage":                 func() error { return two(b.GetBrokerage(ctx, a)) },
+		"GetReward":                    func() error { return two(b.GetReward(ctx, a, false)) },
+		"GetBrokerage":                 func() error { return two(b.GetBrokerage(ctx, a, false)) },
 		"CreateTransaction": func() error {
 			_, _, err := b.CreateTransaction(ctx, core.Transaction_Contract_TransferContract, &core.TransferContract{}, BuildTxOpts{})
 			return err

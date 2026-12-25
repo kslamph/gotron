@@ -148,7 +148,7 @@ func TestUpstreamLogFailureAndThrottle(t *testing.T) {
 	*clock = clock.Add(upstreamLogInterval - time.Second)
 	account()
 	expect(t, logs)
-	if _, err := node.ListWitnesses(ctx); err == nil {
+	if _, err := node.ListWitnesses(ctx, false); err == nil {
 		t.Fatal("ListWitnesses succeeded")
 	}
 	expect(t, logs, "fallback upstream: Wallet/ListWitnesses failed: Unavailable")
@@ -180,7 +180,7 @@ func TestUpstreamLogSilence(t *testing.T) {
 
 	// A local hit asks nothing.
 	node, logs, _ = newNode(t, nil, Upstreams{Full: &downUpstream{genErr: status.Error(codes.Unavailable, "")}})
-	_, _ = node.ListWitnesses(ctx)
+	_, _ = node.ListWitnesses(ctx, false)
 	expect(t, logs)
 
 	// The caller gave up.
@@ -196,7 +196,7 @@ func TestUpstreamLogSilence(t *testing.T) {
 func TestUpstreamLogDeadline(t *testing.T) {
 	up := &downUpstream{genesis: genesisBlock, err: status.Error(codes.DeadlineExceeded, "")}
 	node, logs, _ := newNode(t, errUnrouted, Upstreams{Full: up})
-	_, _ = node.ListWitnesses(context.Background())
+	_, _ = node.ListWitnesses(context.Background(), false)
 	expect(t, logs, "fallback upstream: Wallet/ListWitnesses failed: DeadlineExceeded")
 }
 
@@ -229,11 +229,11 @@ func TestUpstreamLogChainMismatch(t *testing.T) {
 	check("Wallet/GetBlockByNum (chain check)")
 	// The verdict is cached, but the rejected reads are still reported.
 	for range 3 {
-		_, _ = node.ListWitnesses(context.Background())
+		_, _ = node.ListWitnesses(context.Background(), false)
 	}
 	check("Wallet/ListWitnesses")
 	*clock = clock.Add(upstreamLogInterval)
-	_, _ = node.ListWitnesses(context.Background())
+	_, _ = node.ListWitnesses(context.Background(), false)
 	check("Wallet/ListWitnesses")
 	if up.genesisCalls != 1 {
 		t.Fatalf("genesis asked %d times", up.genesisCalls)
@@ -259,7 +259,7 @@ func TestUpstreamLogNilAndConcurrent(t *testing.T) {
 	up := &downUpstream{genesis: genesisBlock, err: status.Error(codes.Unavailable, "")}
 	quiet := WithUpstreams(followed{newLocal(t, errUnrouted), genesisID(t)}, Upstreams{Full: up})
 	t.Cleanup(quiet.Close)
-	_, _ = quiet.ListWitnesses(context.Background())
+	_, _ = quiet.ListWitnesses(context.Background(), false)
 
 	logs := &logCapture{}
 	l := newUpstreamLog(logs.logf)

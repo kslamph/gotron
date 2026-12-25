@@ -21,17 +21,17 @@ func TestDelegatedResourceListsLockedSeparately(t *testing.T) {
 	do(core.Transaction_Contract_DelegateResourceContract, &core.DelegateResourceContract{
 		OwnerAddress: a.Bytes(), ReceiverAddress: b.Bytes(), Balance: 4_000_000, Resource: core.ResourceCode_ENERGY, Lock: true,
 	})
-	list, err := d.GetDelegatedResourceV2(ctx, a, b)
+	list, err := d.GetDelegatedResourceV2(ctx, a, b, false)
 	if err != nil || len(list.DelegatedResource) != 1 {
 		t.Fatalf("locked only: %v %v", list, err)
 	}
-	if idx, err := d.GetDelegatedResourceAccountIndexV2(ctx, b); err != nil || len(idx.FromAccounts) != 1 {
+	if idx, err := d.GetDelegatedResourceAccountIndexV2(ctx, b, false); err != nil || len(idx.FromAccounts) != 1 {
 		t.Fatalf("index %v %v", idx, err)
 	}
 	do(core.Transaction_Contract_DelegateResourceContract, &core.DelegateResourceContract{
 		OwnerAddress: a.Bytes(), ReceiverAddress: b.Bytes(), Balance: 1_000_000, Resource: core.ResourceCode_ENERGY,
 	})
-	list, err = d.GetDelegatedResourceV2(ctx, a, b)
+	list, err = d.GetDelegatedResourceV2(ctx, a, b, false)
 	if err != nil || len(list.DelegatedResource) != 2 {
 		t.Fatalf("both: %v %v", list, err)
 	}

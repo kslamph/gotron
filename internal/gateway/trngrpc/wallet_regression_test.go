@@ -53,13 +53,13 @@ func (b argBackend) GetAccountByID(ctx context.Context, id []byte, solid bool) (
 	return acct, err
 }
 
-func (b argBackend) GetCanDelegatedMaxSize(ctx context.Context, a tron.Address, typ int32) (int64, error) {
-	n, err := b.FakeBackend.GetCanDelegatedMaxSize(ctx, a, typ)
+func (b argBackend) GetCanDelegatedMaxSize(ctx context.Context, a tron.Address, typ int32, solid bool) (int64, error) {
+	n, err := b.FakeBackend.GetCanDelegatedMaxSize(ctx, a, typ, solid)
 	return n + int64(typ)*1000, err
 }
 
-func (b argBackend) GetCanWithdrawUnfreezeAmount(ctx context.Context, a tron.Address, ts int64) (int64, error) {
-	n, err := b.FakeBackend.GetCanWithdrawUnfreezeAmount(ctx, a, ts)
+func (b argBackend) GetCanWithdrawUnfreezeAmount(ctx context.Context, a tron.Address, ts int64, solid bool) (int64, error) {
+	n, err := b.FakeBackend.GetCanWithdrawUnfreezeAmount(ctx, a, ts, solid)
 	return n + ts, err
 }
 

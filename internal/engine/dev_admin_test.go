@@ -304,7 +304,7 @@ func TestSendTransactionHeld(t *testing.T) {
 func TestSetRewardAndWithdraw(t *testing.T) {
 	d := newDev(t, DevConfig{})
 	must(t, d.SetReward(ctx, alice.Address(), 12_345_678))
-	if r, err := d.GetReward(ctx, alice.Address()); err != nil || r != 12_345_678 {
+	if r, err := d.GetReward(ctx, alice.Address(), false); err != nil || r != 12_345_678 {
 		t.Fatal(r, err)
 	}
 	_, err := d.IncreaseTime(ctx, 86_400_000)
@@ -363,7 +363,7 @@ func TestControlsPersist(t *testing.T) {
 	if _, err := d.GetContract(ctx, gone); !errors.Is(err, backend.ErrNotFound) {
 		t.Fatal("removed code came back", err)
 	}
-	if r, _ := d.GetReward(ctx, bob.Address()); r != 42 {
+	if r, _ := d.GetReward(ctx, bob.Address(), false); r != 42 {
 		t.Fatal("reward", r)
 	}
 	if on, _ := d.Automine(ctx); !on {
