@@ -128,5 +128,9 @@ func filterAssetIssues(ctx context.Context, b backend.Backend, solid bool, keep 
 // MemoFeePrices is the getMemoFee answer; empty when the chain parameters do
 // not carry the fee.
 func MemoFeePrices(ctx context.Context, b backend.Backend) (*api.PricesResponseMessage, error) {
-	return priceHistory(ctx, b, memoKeys...)
+	v, err := backend.HeadPrices(ctx, b, memoKeys...)
+	if err != nil {
+		return nil, err
+	}
+	return &api.PricesResponseMessage{Prices: v}, nil
 }

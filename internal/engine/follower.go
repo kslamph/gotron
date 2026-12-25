@@ -275,6 +275,9 @@ func (f *FollowerBackend) SubscribeLogs(context.Context, eventbus.LogFilter) (*e
 func (f *FollowerBackend) ChainParameters(context.Context) ([]*core.ChainParameters_ChainParameter, error) {
 	return unsupported[[]*core.ChainParameters_ChainParameter]()
 }
+func (f *FollowerBackend) PriceHistory(context.Context, backend.PriceKind, bool) (string, error) {
+	return unsupported[string]()
+}
 func (f *FollowerBackend) TransactionByID(context.Context, tron.TxID, bool) (*core.Transaction, error) {
 	return unsupported[*core.Transaction]()
 }

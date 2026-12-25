@@ -3,6 +3,7 @@ package trngrpc
 import (
 	"context"
 
+	"github.com/kslamph/gotron/internal/backend"
 	"github.com/kslamph/gotron/pb/api"
 	"github.com/kslamph/gotron/pb/core"
 )
@@ -11,10 +12,6 @@ import (
 // wallet.go. GetBlock by hex ID gates on the solid head height (BlockByID
 // has no solid parameter), and GetTransactionInfoByBlockNum gates with
 // BlockByNum(num, true) as the backend prescribes.
-//
-// NOTE: GetEnergyPrices and GetBandwidthPrices are the exception: they come
-// from ChainParameters, which has no solid view because the WalletSolidity
-// service has no GetChainParameters to read it from. They return head values.
 
 func (s *WalletSolidityServer) GetAccount(ctx context.Context, req *core.Account) (*core.Account, error) {
 	return fetchAccount(ctx, s.b, true, req)
@@ -133,9 +130,9 @@ func (s *WalletSolidityServer) GetBrokerageInfo(ctx context.Context, req *api.By
 }
 
 func (s *WalletSolidityServer) GetBandwidthPrices(ctx context.Context, req *api.EmptyMessage) (*api.PricesResponseMessage, error) {
-	return prices(ctx, s.b, bandwidthKeys...)
+	return prices(ctx, s.b, backend.BandwidthPrice, true)
 }
 
 func (s *WalletSolidityServer) GetEnergyPrices(ctx context.Context, req *api.EmptyMessage) (*api.PricesResponseMessage, error) {
-	return prices(ctx, s.b, energyKeys...)
+	return prices(ctx, s.b, backend.EnergyPrice, true)
 }

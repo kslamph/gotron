@@ -49,6 +49,9 @@ type NodeReader interface {
 	NodeInfo(ctx context.Context) (*core.NodeInfo, error)
 	ChainParameters(ctx context.Context) ([]*core.ChainParameters_ChainParameter, error)
 	ListNodes(ctx context.Context) ([]*api.Node, error)
+	// PriceHistory is the price history of kind as "<timestamp>:<value>"
+	// entries joined by commas. The head view holds only the current price.
+	PriceHistory(ctx context.Context, kind PriceKind, solid bool) (string, error)
 }
 
 // ChainReader reads blocks, transactions and receipts.

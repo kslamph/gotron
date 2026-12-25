@@ -20,7 +20,6 @@ package trngrpc
 import (
 	"context"
 	"errors"
-	"fmt"
 	"slices"
 
 	"github.com/kslamph/gotron/internal/backend"
@@ -240,51 +239,16 @@ func paginate[T any](items []T, m *api.PaginatedMessage) []T {
 	return slices.Clone(items[offset:end])
 }
 
-// prices answers the *Prices RPCs: "<head timestamp>:<value>" for the
-// first of keys present in the chain parameters, else an empty message.
-func prices(ctx context.Context, b backend.Backend, keys ...string) (*api.PricesResponseMessage, error) {
-	out, err := priceHistory(ctx, b, keys...)
+// prices answers the energy and bandwidth price RPCs.
+func prices(ctx context.Context, b backend.Backend, kind backend.PriceKind, solid bool) (*api.PricesResponseMessage, error) {
+	v, err := b.PriceHistory(ctx, kind, solid)
 	if err != nil {
 		return readErr(err, &api.PricesResponseMessage{})
 	}
-	return out, nil
+	return &api.PricesResponseMessage{Prices: v}, nil
 }
 
-// priceHistory is prices with raw backend errors.
-func priceHistory(ctx context.Context, b backend.Backend, keys ...string) (*api.PricesResponseMessage, error) {
-	params, err := b.ChainParameters(ctx)
-	if err != nil {
-		return nil, err
-	}
-	var value int64
-	found := false
-	for _, key := range keys {
-		for _, p := range params {
-			if p.GetKey() == key {
-				value, found = p.GetValue(), true
-				break
-			}
-		}
-		if found {
-			break
-		}
-	}
-	if !found {
-		return &api.PricesResponseMessage{}, nil
-	}
-	head, err := b.NowBlock(ctx, false)
-	if err != nil {
-		return nil, err
-	}
-	ts := head.GetBlockHeader().GetRawData().GetTimestamp()
-	return &api.PricesResponseMessage{Prices: fmt.Sprintf("%d:%d", ts, value)}, nil
-}
-
-var (
-	energyKeys    = []string{"getEnergyFee", "energyFee"}
-	bandwidthKeys = []string{"getBandwidthFee", "bandwidthFee", "getTransactionFee"}
-	memoKeys      = []string{"getMemoFee", "memoFee"}
-)
+var memoKeys = []string{"getMemoFee", "memoFee"}
 
 // blockNumOf is the height of a (possibly nil) block.
 func blockNumOf(b *core.Block) int64 {
