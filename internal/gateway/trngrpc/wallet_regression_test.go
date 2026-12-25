@@ -1008,21 +1008,34 @@ func TestRegressionSignInspection(t *testing.T) {
 }
 
 // A failed inspection must not read as success: result code 0 means
-// ENOUGH_PERMISSION / SUCCESS (java-tron Wallet sets an error code there).
+// ENOUGH_PERMISSION / SUCCESS. java-tron's Wallet reports failures without a
+// more specific code as OTHER_ERROR.
 func TestRegressionSignInspectionError(t *testing.T) {
-	t.Skip("known gap: backend errors leave the top-level result.code at 0")
 	f := setupReg(t)
-	f.fake.Update(func() {
-		f.fake.Fail["GetTransactionSignWeight"] = backend.ErrUnsupportedInFollowerMode
-		f.fake.Fail["GetTransactionApprovedList"] = backend.ErrUnsupportedInFollowerMode
-	})
-	w, err := f.w.GetTransactionSignWeight(context.Background(), f.tx2)
-	if err == nil && w.GetResult().GetCode() == api.TransactionSignWeight_Result_ENOUGH_PERMISSION {
-		t.Errorf("sign weight reads as ENOUGH_PERMISSION: %v", w)
-	}
-	l, err := f.w.GetTransactionApprovedList(context.Background(), f.tx2)
-	if err == nil && l.GetResult().GetCode() == api.TransactionApprovedList_Result_SUCCESS {
-		t.Errorf("approved list reads as SUCCESS: %v", l)
+	for _, c := range []struct {
+		name    string
+		err     error
+		message string
+	}{
+		{"unsupported", backend.ErrUnsupportedInFollowerMode, backend.ErrUnsupportedInFollowerMode.Error()},
+		{"invalid transaction", backend.Errorf(backend.ErrInvalidTransaction, "want exactly one contract"),
+			"invalid transaction: want exactly one contract"},
+		{"unclassified", errors.New("open /private/detail"), "internal error"},
+	} {
+		f.fake.Update(func() {
+			f.fake.Fail["GetTransactionSignWeight"] = c.err
+			f.fake.Fail["GetTransactionApprovedList"] = c.err
+		})
+		w, err := f.w.GetTransactionSignWeight(context.Background(), f.tx2)
+		if err != nil || w.GetResult().GetCode() != api.TransactionSignWeight_Result_OTHER_ERROR ||
+			w.GetResult().GetMessage() != c.message {
+			t.Errorf("%s: sign weight: %v %v", c.name, w, err)
+		}
+		l, err := f.w.GetTransactionApprovedList(context.Background(), f.tx2)
+		if err != nil || l.GetResult().GetCode() != api.TransactionApprovedList_Result_OTHER_ERROR ||
+			l.GetResult().GetMessage() != c.message {
+			t.Errorf("%s: approved list: %v %v", c.name, l, err)
+		}
 	}
 }
 
