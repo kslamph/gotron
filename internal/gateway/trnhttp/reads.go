@@ -94,6 +94,17 @@ func (c *req) dispatch(w http.ResponseWriter) {
 			c.writeErr(w, err)
 			return
 		}
+		if c.solid {
+			above, err := c.aboveSolid(id)
+			if err != nil {
+				c.writeReadErr(w, err)
+				return
+			}
+			if above {
+				c.writeOK(w, []byte("{}"))
+				return
+			}
+		}
 		blk, err := b.BlockByID(ctx, id)
 		if err != nil {
 			c.writeReadErr(w, err)
@@ -596,12 +607,43 @@ func (c *req) getBlock(w http.ResponseWriter) {
 		c.writeErr(w, invalidErr("id must be legal block hash"))
 		return
 	}
+	if c.solid {
+		above, err := c.aboveSolid(id)
+		if err != nil {
+			c.writeReadErr(w, err)
+			return
+		}
+		// java-tron Wallet.getBlock rejects such a hash rather than missing.
+		if above {
+			c.writeErr(w, invalidErr("id must be legal block hash"))
+			return
+		}
+	}
 	blk, err := c.h.b.BlockByID(ctx, id)
 	if err != nil {
 		c.writeReadErr(w, err)
 		return
 	}
 	c.marshalBlockDetail(w, blk)
+}
+
+// solidHeight is the height of the newest solidified block.
+func (c *req) solidHeight() (int64, error) {
+	blk, err := c.h.b.NowBlock(c.r.Context(), true)
+	if err != nil {
+		return 0, err
+	}
+	return blk.GetBlockHeader().GetRawData().GetNumber(), nil
+}
+
+// aboveSolid reports whether the height embedded in id is past the solidified
+// head. BlockByID has no solid view, so solid reads check this first.
+func (c *req) aboveSolid(id tron.BlockID) (bool, error) {
+	solid, err := c.solidHeight()
+	if err != nil {
+		return false, err
+	}
+	return id.Height() > uint64(solid), nil
 }
 
 func isDecimal(s string) bool {
@@ -632,6 +674,20 @@ func (c *req) blockByLimitNext(w http.ResponseWriter) {
 		c.writeOK(w, []byte("{}"))
 		return
 	}
+	// The range is cut before the read, so an upstream is never asked for
+	// unsolidified heights.
+	if c.solid {
+		solid, err := c.solidHeight()
+		if err != nil {
+			c.writeReadErr(w, err)
+			return
+		}
+		if start > solid {
+			c.writeOK(w, []byte("{}"))
+			return
+		}
+		end = min(end, solid+1)
+	}
 	blocks, err := c.h.b.BlocksByRange(c.r.Context(), start, end)
 	if err != nil {
 		if errors.Is(err, backend.ErrInvalidArgument) {
@@ -654,7 +710,7 @@ func (c *req) blockByLatestNum(w http.ResponseWriter) {
 		c.writeOK(w, []byte("{}"))
 		return
 	}
-	headBlk, err := c.h.b.NowBlock(c.r.Context(), false)
+	headBlk, err := c.h.b.NowBlock(c.r.Context(), c.solid)
 	if err != nil {
 		c.writeReadErr(w, err)
 		return
