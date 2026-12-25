@@ -1,0 +1,123 @@
+syntax = "proto3";
+
+package gotron.v1;
+
+import "core/Tron.proto";
+
+// StreamService is gotron's custom streaming gRPC API: live block events,
+// pending (mempool) transactions, and contract logs, plus a bidirectional
+// broadcast channel. It complements the upstream java-tron Wallet APIs,
+// which have no native server-streaming subscriptions.
+service StreamService {
+  // SubscribeBlocks streams block events (NEW / SOLID / REORG), optionally
+  // replaying from a historical height before following the head.
+  rpc SubscribeBlocks(SubscribeBlocksRequest) returns (stream BlockStreamEvent);
+
+  // SubscribePendingTransactions streams unconfirmed mempool transactions,
+  // filtered server-side by contract type and/or address.
+  rpc SubscribePendingTransactions(SubscribePendingTxsRequest) returns (stream PendingTxStreamEvent);
+
+  // SubscribeContractLogs streams contract log events, filtered server-side
+  // by contract address and/or topic filters.
+  rpc SubscribeContractLogs(SubscribeLogsRequest) returns (stream ContractLogStreamEvent);
+
+  // BroadcastStream accepts a stream of transactions to broadcast and
+  // returns one acknowledgement per transaction.
+  rpc BroadcastStream(stream protocol.Transaction) returns (stream BroadcastAck);
+}
+
+// BlockEventType classifies a BlockStreamEvent.
+enum BlockEventType {
+  BLOCK_EVENT_UNSPECIFIED = 0;
+  BLOCK_EVENT_NEW = 1;
+  BLOCK_EVENT_SOLID = 2;
+  BLOCK_EVENT_REORG = 3;
+}
+
+message SubscribeBlocksRequest {
+  // start_block is the first block height to replay. Zero means start from
+  // the current head (no replay).
+  int64 start_block = 1;
+  // include_transactions controls whether each event's block carries its
+  // transactions (true) or only its header (false).
+  bool include_transactions = 2;
+  // event_types restricts the stream to the given event types.
+  // Empty means all event types.
+  repeated BlockEventType event_types = 3;
+}
+
+message BlockStreamEvent {
+  BlockEventType event_type = 1;
+  // block is the new / solid block, or (for REORG) the replacement block
+  // at height.
+  protocol.Block block = 2;
+  int64 height = 3;
+  // block_id is the 32-byte TRON block ID at height.
+  bytes block_id = 4;
+  // removed_blocks lists the orphaned blocks displaced by a REORG event.
+  // Empty for NEW and SOLID events.
+  repeated protocol.Block removed_blocks = 5;
+}
+
+message SubscribePendingTxsRequest {
+  // contract_types restricts the stream to transactions containing at
+  // least one contract of a listed type. Empty means all contract types.
+  repeated protocol.Transaction.Contract.ContractType contract_types = 1;
+  // addresses restricts the stream to transactions touching at least one
+  // listed 21-byte TRON address (0x41-prefixed). Empty means all addresses.
+  repeated bytes addresses = 2;
+}
+
+message PendingTxStreamEvent {
+  protocol.Transaction transaction = 1;
+  // tx_id is SHA256 of the transaction's raw_data (32 bytes).
+  bytes tx_id = 2;
+  // received_at_ms is when the transaction entered the mempool, in
+  // milliseconds since the Unix epoch.
+  int64 received_at_ms = 3;
+}
+
+message SubscribeLogsRequest {
+  // contract_addresses restricts the stream to logs emitted by at least
+  // one listed 21-byte TRON address (0x41-prefixed).
+  // Empty means all contract addresses.
+  repeated bytes contract_addresses = 1;
+  // topics is a position-wise topic filter: topics[i] constrains log
+  // topic i. Empty means no topic filtering.
+  repeated TopicFilter topics = 2;
+  // start_block is the first block height to replay logs from.
+  // Zero means start from the current head (no replay).
+  int64 start_block = 3;
+}
+
+// TopicFilter constrains a single log topic position.
+message TopicFilter {
+  // values are the acceptable topics at this position (logical OR).
+  // Empty means any value (wildcard) at this position.
+  repeated bytes values = 1;
+}
+
+message ContractLogStreamEvent {
+  protocol.TransactionInfo.Log log = 1;
+  // block_id is the 32-byte TRON block ID containing the log.
+  bytes block_id = 2;
+  int64 height = 3;
+  // tx_id is SHA256 of the originating transaction's raw_data (32 bytes).
+  bytes tx_id = 4;
+  // log_index is the log's index within its block.
+  int64 log_index = 5;
+  // removed is true when a reorg revoked this previously delivered log. The
+  // other fields repeat the original event.
+  bool removed = 6;
+}
+
+message BroadcastAck {
+  // tx_id is SHA256 of the broadcast transaction's raw_data (32 bytes).
+  bytes tx_id = 1;
+  // accepted is true when the transaction was accepted for propagation
+  // (follower mode) or admitted to the mempool (devnet/fork modes).
+  bool accepted = 2;
+  // error_message describes the rejection reason when accepted is false.
+  // Empty when accepted is true.
+  string error_message = 3;
+}

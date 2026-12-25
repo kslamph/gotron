@@ -1,0 +1,48 @@
+# buf v2 generation template for gotron's pb/ tree.
+#
+# Invoked by scripts/proto-gen.sh against a staging tree that mirrors the
+# proto import paths:
+#
+#   core/**       java-tron protocol/src/main/protos/core/**     -> pb/core
+#   api/**        java-tron protocol/src/main/protos/api/**      -> pb/api
+#   p2p/**        java-tron p2p/src/main/proto/**                -> pb/p2p
+#   gotron/v1/**  proto/gotron/v1/** (StreamService/AdminService)-> pb/gotron/v1
+#
+# Inputs are supplied on the buf command line by the script (the java-tron
+# tree lives outside this repo, so it cannot be a static input here).
+version: v2
+managed:
+  enabled: true
+  disable:
+    # Only Go code is generated; leave the other languages' options as upstream wrote them.
+    - file_option: java_package
+    - file_option: java_multiple_files
+    - file_option: java_outer_classname
+    - file_option: java_string_check_utf8
+    - file_option: optimize_for
+    - file_option: cc_enable_arenas
+    - file_option: objc_class_prefix
+    - file_option: csharp_namespace
+    - file_option: php_namespace
+    - file_option: php_metadata_namespace
+    - file_option: ruby_package
+  override:
+    - file_option: go_package
+      path: core
+      value: github.com/kslamph/gotron/pb/core
+    - file_option: go_package
+      path: api
+      value: github.com/kslamph/gotron/pb/api
+    - file_option: go_package
+      path: p2p
+      value: github.com/kslamph/gotron/pb/p2p
+    - file_option: go_package
+      path: gotron/v1
+      value: github.com/kslamph/gotron/pb/gotron/v1
+plugins:
+  - local: ["go", "run", "google.golang.org/protobuf/cmd/protoc-gen-go@v1.36.11"]
+    out: pb
+    opt: module=github.com/kslamph/gotron/pb
+  - local: ["go", "run", "google.golang.org/grpc/cmd/protoc-gen-go-grpc@v1.5.1"]
+    out: pb
+    opt: module=github.com/kslamph/gotron/pb

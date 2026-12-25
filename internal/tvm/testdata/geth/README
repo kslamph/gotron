@@ -1,0 +1,1 @@
+Vectors copied from go-ethereum v1.17.0 core/vm/testdata/precompiles (LGPL-3.0); p256Verify is truncated to 40 cases.

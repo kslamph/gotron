@@ -1,0 +1,87 @@
+syntax = "proto3";
+
+package gotron.v1;
+
+// AdminService exposes devnet / fork testing controls: state snapshots,
+// manual mining, account balance injection, chain-time control, and chain
+// parameter overrides. It is not part of the follower-mode surface.
+service AdminService {
+  // Snapshot captures the current state and returns its snapshot_id.
+  rpc Snapshot(SnapshotRequest) returns (SnapshotResponse);
+  // Revert restores the state captured by an earlier Snapshot.
+  rpc Revert(RevertRequest) returns (RevertResponse);
+  // Mine produces the given number of empty blocks, optionally advancing
+  // block timestamps.
+  rpc Mine(MineRequest) returns (MineResponse);
+  // SetAccountBalance sets an account's TRX balance (in SUN).
+  rpc SetAccountBalance(SetBalanceRequest) returns (SetBalanceResponse);
+  // IncreaseTime advances the chain clock.
+  rpc IncreaseTime(IncreaseTimeRequest) returns (IncreaseTimeResponse);
+  // SetChainParameter overrides a single chain parameter.
+  rpc SetChainParameter(SetChainParameterRequest) returns (SetChainParameterResponse);
+}
+
+message SnapshotRequest {}
+
+message SnapshotResponse {
+  // snapshot_id identifies the captured state for a later Revert.
+  uint64 snapshot_id = 1;
+}
+
+message RevertRequest {
+  uint64 snapshot_id = 1;
+}
+
+message RevertResponse {
+  // success is true when the snapshot was restored.
+  bool success = 1;
+}
+
+message MineRequest {
+  // blocks is the number of blocks to mine.
+  uint64 blocks = 1;
+  // timestamp_delta_ms is added to each mined block's timestamp.
+  int64 timestamp_delta_ms = 2;
+}
+
+message MineResponse {
+  // blocks_mined is the number of blocks actually produced.
+  uint64 blocks_mined = 1;
+  // height is the chain height after mining.
+  int64 height = 2;
+  // block_id is the 32-byte TRON block ID of the last mined block.
+  bytes block_id = 3;
+}
+
+message SetBalanceRequest {
+  // address is the 21-byte TRON address (0x41-prefixed) to fund.
+  bytes address = 1;
+  // balance_sun is the new balance in SUN (1 TRX = 1_000_000 SUN).
+  int64 balance_sun = 2;
+}
+
+message SetBalanceResponse {
+  bytes address = 1;
+  int64 balance_sun = 2;
+}
+
+message IncreaseTimeRequest {
+  // timestamp_delta_ms is how far to advance the chain clock.
+  int64 timestamp_delta_ms = 1;
+}
+
+message IncreaseTimeResponse {
+  // timestamp_ms is the chain clock after the increase, in milliseconds
+  // since the Unix epoch.
+  int64 timestamp_ms = 1;
+}
+
+message SetChainParameterRequest {
+  string key = 1;
+  int64 value = 2;
+}
+
+message SetChainParameterResponse {
+  string key = 1;
+  int64 value = 2;
+}
