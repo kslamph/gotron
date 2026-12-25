@@ -74,6 +74,53 @@ func TestPickPrefersDueGoodCandidates(t *testing.T) {
 	}
 }
 
+func TestPickLimitsConnectionsPerHost(t *testing.T) {
+	m := newTestManager(t, Config{})
+	v4 := []string{"10.0.0.1:1", "10.0.0.1:2", "[::ffff:10.0.0.1]:3"}
+	v6 := []string{"[2001:db8::1]:1", "[2001:db8::2]:1", "[2001:db8::ffff:1]:2"}
+	other := []string{"10.0.0.2:1", "[2001:db8:0:1::1]:1"}
+	m.AddCandidates(v4...)
+	m.AddCandidates(v6...)
+	m.AddCandidates(other...)
+	pickAll := func() map[string]int {
+		got := map[string]int{}
+		for a, ok := m.pick(); ok; a, ok = m.pick() {
+			got[hostGroup(a)]++
+		}
+		return got
+	}
+	want := "map[10.0.0.1:2 10.0.0.2:1 2001:db8:0:1::/64:1 2001:db8::/64:2]"
+	if got := fmt.Sprint(pickAll()); got != want {
+		t.Fatalf("picked %s, want %s", got, want)
+	}
+
+	// A connection that ends frees its host's slot for another of its ports.
+	var held []string
+	m.dialer.mu.Lock()
+	for _, a := range v4 {
+		if m.dialer.candidates[a].busy {
+			held = append(held, a)
+		}
+	}
+	m.dialer.mu.Unlock()
+	// Each way of ending is checked on its own: the third port gets the slot.
+	const third = "map[10.0.0.1:1]"
+	m.finished(held[0], io.EOF, false)
+	if got := fmt.Sprint(pickAll()); got != third {
+		t.Fatalf("after finished, picked %s", got)
+	}
+	m.dialer.mu.Lock()
+	m.dialer.candidates[held[0]].next = time.Time{}
+	m.dialer.mu.Unlock()
+	if got := pickAll(); len(got) != 0 {
+		t.Fatalf("a due candidate of a full host was picked: %v", got)
+	}
+	m.release(held[1])
+	if got := fmt.Sprint(pickAll()); got != third {
+		t.Fatalf("after release, picked %s", got)
+	}
+}
+
 // Run must tell redialDelay whether the connection delivered inventory, and
 // spread the delay upwards only.
 func TestRunRecordsHowPeersEnded(t *testing.T) {
