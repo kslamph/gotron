@@ -59,7 +59,7 @@ linux and darwin on amd64 and arm64, and a `checksums.txt` with their SHA-256
 sums.
 
 ```sh
-VERSION=0.1.3   # release to install, without the leading "v"
+VERSION=0.2.0   # release to install, without the leading "v"
 OS=linux        # linux or darwin
 ARCH=amd64      # amd64 or arm64
 FILE=gotron_${VERSION}_${OS}_${ARCH}.tar.gz
