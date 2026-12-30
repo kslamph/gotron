@@ -229,7 +229,7 @@ func TestFollowerFallbackLogsFailure(t *testing.T) {
 	}
 	mu.Lock()
 	defer mu.Unlock()
-	if want := "fallback upstream: Wallet/GetAccountNet failed: Unimplemented"; !slices.Contains(lines, want) {
+	if want := "fallback upstream: Wallet/GetAccountNet failed: Unimplemented after 0s"; !slices.Contains(lines, want) {
 		t.Fatalf("logged %q, want %q", lines, want)
 	}
 }

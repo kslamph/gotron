@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"sync"
+	"time"
 
 	"github.com/kslamph/gotron/internal/backend"
 	"github.com/kslamph/gotron/internal/eventbus"
@@ -14,6 +15,7 @@ import (
 	"github.com/kslamph/gotron/pkg/tron"
 
 	"google.golang.org/grpc"
+	"google.golang.org/grpc/codes"
 )
 
 // ErrChainMismatch means an upstream serves a different chain.
@@ -50,9 +52,10 @@ func (c *chainCheck) verify(ctx context.Context) error {
 	if done {
 		return verdict
 	}
+	start := c.log.now()
 	id, err := c.fetch(ctx)
 	if err != nil {
-		c.log.failed(ctx, c.method+" (chain check)", err)
+		c.log.failed(ctx, c.method+" (chain check)", start, err)
 		if e := ctx.Err(); e != nil {
 			return e
 		}
@@ -61,7 +64,7 @@ func (c *chainCheck) verify(ctx context.Context) error {
 	if id != c.genesis {
 		verdict = fmt.Errorf("%w: %w", ErrChainMismatch, backend.Errorf(backend.ErrUpstream,
 			"%s upstream has genesis %s, want %s", c.name, id.Hex(), c.genesis.Hex()))
-		c.log.report(c.method+" (chain check)", describe(verdict))
+		c.log.report(c.method+" (chain check)", describe(verdict), c.log.elapsedSince(start))
 	}
 	c.mu.Lock()
 	c.done, c.err = true, verdict
@@ -69,17 +72,22 @@ func (c *chainCheck) verify(ctx context.Context) error {
 	return verdict
 }
 
-// failed reports a call that could not be made or did not succeed. A failure
-// to verify the chain is reported as such; verify has logged its cause.
-func (c *chainCheck) failed(ctx context.Context, method string, err error) {
+// failed reports a call, begun at start, that could not be made or did not
+// succeed. A failure to verify the chain is reported as such; verify has
+// logged its cause.
+func (c *chainCheck) failed(ctx context.Context, method string, start time.Time, err error) {
 	var de *backend.Error
 	if !errors.Is(err, ErrChainMismatch) && errors.As(err, &de) && de.Kind == backend.ErrUpstream {
-		if !errors.Is(ctx.Err(), context.Canceled) {
-			c.log.report(method, de.Detail)
+		if cancelled(ctx, err) {
+			if deadlineExpired(ctx) {
+				c.log.report(method, codes.DeadlineExceeded.String(), c.log.elapsedSince(start))
+			}
+			return
 		}
+		c.log.report(method, de.Detail, c.log.elapsedSince(start))
 		return
 	}
-	c.log.failed(ctx, method, err)
+	c.log.failed(ctx, method, start, err)
 }
 
 // guardedConn verifies the upstream before its first use.
@@ -89,24 +97,26 @@ type guardedConn struct {
 }
 
 func (g guardedConn) Invoke(ctx context.Context, method string, args, reply any, opts ...grpc.CallOption) error {
+	start := g.check.log.now()
 	err := g.check.verify(ctx)
 	if err == nil {
 		err = g.conn.Invoke(ctx, method, args, reply, opts...)
 	}
 	if err != nil {
-		g.check.failed(ctx, method, err)
+		g.check.failed(ctx, method, start, err)
 	}
 	return err
 }
 
 func (g guardedConn) NewStream(ctx context.Context, desc *grpc.StreamDesc, method string, opts ...grpc.CallOption) (grpc.ClientStream, error) {
+	start := g.check.log.now()
 	var stream grpc.ClientStream
 	err := g.check.verify(ctx)
 	if err == nil {
 		stream, err = g.conn.NewStream(ctx, desc, method, opts...)
 	}
 	if err != nil {
-		g.check.failed(ctx, method, err)
+		g.check.failed(ctx, method, start, err)
 	}
 	return stream, err
 }
@@ -117,13 +127,14 @@ type guardedStorage struct {
 }
 
 func (g guardedStorage) StorageAt(ctx context.Context, addr forkfetch.Address, slot forkfetch.Hash) (forkfetch.Hash, error) {
+	start := g.check.log.now()
 	var value forkfetch.Hash
 	err := g.check.verify(ctx)
 	if err == nil {
 		value, err = g.StorageUpstream.StorageAt(ctx, addr, slot)
 	}
 	if err != nil {
-		g.check.failed(ctx, "eth_getStorageAt", err)
+		g.check.failed(ctx, "eth_getStorageAt", start, err)
 	}
 	return value, err
 }
