@@ -21,6 +21,7 @@ const (
 	DefaultSignerOverlap     = 10 * time.Minute
 	DefaultSignerCallTimeout = 10 * time.Second
 	DefaultSignerConcurrency = 4
+	DefaultSignerSpread      = 45 * time.Second
 
 	signerAttempts   = 3 // per account
 	signerRetryDelay = 300 * time.Millisecond
@@ -43,6 +44,11 @@ type SignerSetConfig struct {
 	CallTimeout time.Duration
 	// Concurrency bounds the account lookups in flight.
 	Concurrency int
+	// Spread is the time over which a scheduled refresh spaces its account
+	// lookups, so that they do not reach the upstream as a burst. It is capped
+	// at half of RefreshInterval. Load and refreshes triggered by unknown
+	// signers are not spaced.
+	Spread time.Duration
 	// Logf receives diagnostics; nil discards them.
 	Logf func(format string, args ...any)
 }
@@ -85,6 +91,10 @@ func NewSignerSet(cfg SignerSetConfig) *SignerSet {
 	if cfg.Concurrency <= 0 {
 		cfg.Concurrency = DefaultSignerConcurrency
 	}
+	if cfg.Spread <= 0 {
+		cfg.Spread = DefaultSignerSpread
+	}
+	cfg.Spread = min(cfg.Spread, cfg.RefreshInterval/2)
 	return &SignerSet{cfg: cfg, trigger: make(chan struct{}, 1), pairs: map[signerPair]time.Time{}}
 }
 
@@ -113,14 +123,20 @@ func (s *SignerSet) Count() int {
 // Failures counts refreshes that failed.
 func (s *SignerSet) Failures() int64 { return s.failures.Load() }
 
-// Load refreshes the set now.
+// Load refreshes the set now, without spacing the lookups.
 func (s *SignerSet) Load(ctx context.Context) error {
+	return s.load(ctx, func(context.Context, int) {})
+}
+
+// load refreshes the set, calling pace before each account lookup but the
+// first with the number of lookups.
+func (s *SignerSet) load(ctx context.Context, pace func(context.Context, int)) error {
 	s.refreshMu.Lock()
 	defer s.refreshMu.Unlock()
 	s.mu.Lock()
 	s.lastTry = time.Now()
 	s.mu.Unlock()
-	current, err := s.fetch(ctx)
+	current, err := s.fetch(ctx, pace)
 	if err != nil {
 		if ctx.Err() == nil {
 			s.failures.Add(1)
@@ -165,8 +181,25 @@ func (s *SignerSet) Run(ctx context.Context) {
 		case <-trigger:
 			wanted = true
 		case <-timer.C:
-			wanted = false
-			if err := s.Load(ctx); err != nil && ctx.Err() == nil && s.cfg.Logf != nil {
+			// A signer missed during a spaced refresh hurries it, and is still
+			// wanted after it: its witness may have been read already.
+			hurried := false
+			pace := func(ctx context.Context, n int) {
+				if wanted || hurried {
+					return
+				}
+				gap := time.NewTimer(s.cfg.Spread / time.Duration(n))
+				defer gap.Stop()
+				select {
+				case <-ctx.Done():
+				case <-s.trigger:
+					hurried = true
+				case <-gap.C:
+				}
+			}
+			err := s.load(ctx, pace)
+			wanted = hurried
+			if err != nil && ctx.Err() == nil && s.cfg.Logf != nil {
 				s.cfg.Logf("follower: witness signer refresh failed, keeping the last set: %v", err)
 			}
 		}
@@ -174,7 +207,7 @@ func (s *SignerSet) Run(ctx context.Context) {
 }
 
 // fetch reads every active witness's signer, or fails as a whole.
-func (s *SignerSet) fetch(ctx context.Context) (map[signerPair]bool, error) {
+func (s *SignerSet) fetch(ctx context.Context, pace func(context.Context, int)) (map[signerPair]bool, error) {
 	ctx, cancel := context.WithCancel(ctx)
 	defer cancel()
 	listCtx, listCancel := context.WithTimeout(ctx, s.cfg.CallTimeout)
@@ -205,7 +238,10 @@ func (s *SignerSet) fetch(ctx context.Context) (map[signerPair]bool, error) {
 		out      = make(map[signerPair]bool, len(witnesses))
 		slots    = make(chan struct{}, s.cfg.Concurrency)
 	)
-	for _, witness := range witnesses {
+	for i, witness := range witnesses {
+		if i > 0 {
+			pace(ctx, len(witnesses))
+		}
 		slots <- struct{}{}
 		wg.Add(1)
 		go func() {

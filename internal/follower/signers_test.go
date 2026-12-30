@@ -28,6 +28,7 @@ type fakeWitnesses struct {
 	missing map[tron.Address]bool         // accounts answered empty
 	err     error
 	lists   int
+	looked  []time.Time // GetAccount calls
 }
 
 func (f *fakeWitnesses) set(change func()) {
@@ -62,6 +63,7 @@ func (f *fakeWitnesses) ListWitnesses(context.Context, *api.EmptyMessage, ...grp
 func (f *fakeWitnesses) GetAccount(_ context.Context, in *core.Account, _ ...grpc.CallOption) (*core.Account, error) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
+	f.looked = append(f.looked, time.Now())
 	a, err := tron.AddressFromBytes(in.Address)
 	if err != nil {
 		return nil, err
@@ -337,4 +339,73 @@ func TestSignerSetGapOfFormerWitness(t *testing.T) {
 	feed(t, e, b3)
 	waitHealed(t, e, 102)
 	expectHeights(t, sub, []*core.Block{b1, former, b3})
+}
+
+func (f *fakeWitnesses) lookups() []time.Time {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	return append([]time.Time(nil), f.looked...)
+}
+
+func waitLookups(t *testing.T, f *fakeWitnesses, n int) []time.Time {
+	t.Helper()
+	for end := time.Now().Add(10 * time.Second); time.Now().Before(end); time.Sleep(time.Millisecond) {
+		if l := f.lookups(); len(l) >= n {
+			return l
+		}
+	}
+	t.Fatalf("%d lookups, want %d", len(f.lookups()), n)
+	return nil
+}
+
+func spreadWitnesses(n int) *fakeWitnesses {
+	f := &fakeWitnesses{}
+	for i := range n {
+		a := tron.Address{0x41, byte(i + 1)}
+		f.active = append(f.active, a)
+	}
+	return f
+}
+
+func TestSignerSetSpreadsScheduledRefresh(t *testing.T) {
+	f := spreadWitnesses(5)
+	s := loadedSet(t, SignerSetConfig{Client: f, RefreshInterval: 500 * time.Millisecond, Spread: 200 * time.Millisecond})
+	if got := len(f.lookups()); got != 5 {
+		t.Fatalf("%d lookups by Load, want 5", got)
+	}
+	runSet(t, s)
+	l := waitLookups(t, f, 10)[5:10]
+	// Four gaps of 40ms; a gap never ends early.
+	if d := l[4].Sub(l[0]); d < 120*time.Millisecond {
+		t.Errorf("scheduled lookups took %v, want them spread", d)
+	}
+}
+
+func TestSignerSetMissIsNotSpread(t *testing.T) {
+	f := spreadWitnesses(5)
+	s := loadedSet(t, SignerSetConfig{Client: f, MinRefreshGap: time.Millisecond, Spread: time.Minute})
+	runSet(t, s)
+	s.AllowSigner(tron.Address{0x41, 0xff}, tron.Address{0x41, 0xff})
+	waitLookups(t, f, 10) // spaced, these would take 48s
+}
+
+func TestSignerSetMissHurriesSpreadRefresh(t *testing.T) {
+	f := spreadWitnesses(5)
+	s := loadedSet(t, SignerSetConfig{Client: f, RefreshInterval: 4 * time.Minute, MinRefreshGap: time.Millisecond, Spread: time.Minute})
+	s.mu.Lock()
+	s.lastTry = time.Now().Add(-time.Hour) // the scheduled refresh is due
+	s.mu.Unlock()
+	runSet(t, s)
+	waitLookups(t, f, 6) // the spaced refresh has begun
+	s.AllowSigner(tron.Address{0x41, 0xff}, tron.Address{0x41, 0xff})
+	waitLookups(t, f, 15) // it finishes at once, and a fresh one follows
+}
+
+func TestSignerSetSpreadCapped(t *testing.T) {
+	if got := NewSignerSet(SignerSetConfig{}).cfg.Spread; got != DefaultSignerSpread {
+		t.Errorf("default spread %v, want %v", got, DefaultSignerSpread)
+	}
+	if got := NewSignerSet(SignerSetConfig{RefreshInterval: time.Second}).cfg.Spread; got != time.Second/2 {
+		t.Errorf("spread %v, want half the interval", got)
+	}
 }
