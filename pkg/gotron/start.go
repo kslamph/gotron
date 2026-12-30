@@ -5,8 +5,11 @@ import (
 	"crypto/tls"
 	"errors"
 	"fmt"
+	"net"
 	"net/http"
+	"net/url"
 	"os"
+	"strings"
 	"sync"
 	"time"
 
@@ -40,6 +43,157 @@ func apiKey(env string) (string, error) {
 		return "", fmt.Errorf("gotron: environment variable %s is empty", env)
 	}
 	return v, nil
+}
+
+// isTronGridUpstream reports whether addr's host is trongrid.io or a
+// subdomain of it. addr may be a plain host[:port], an HTTP(S) URL, or a
+// gRPC target such as dns:///grpc.trongrid.io:50051. Matching is on the
+// parsed host, case-insensitive, with a label boundary, so lookalikes such
+// as eviltrongrid.io, trongrid.io.evil.com and the userinfo trick in
+// http://trongrid.io@evil.com do not match. An address that cannot be
+// parsed does not match.
+func isTronGridUpstream(addr string) bool {
+	host, ok := upstreamHost(addr)
+	if !ok {
+		return false
+	}
+	host = strings.TrimSuffix(strings.ToLower(host), ".")
+	for _, label := range strings.Split(host, ".") {
+		if label == "" || strings.HasPrefix(label, "-") || strings.HasSuffix(label, "-") {
+			return false
+		}
+		for _, r := range label {
+			if (r < 'a' || r > 'z') && (r < '0' || r > '9') && r != '-' {
+				return false
+			}
+		}
+	}
+	return host == "trongrid.io" || strings.HasSuffix(host, ".trongrid.io")
+}
+
+// upstreamHost extracts the host from a plain host[:port], an HTTP(S) URL,
+// or a gRPC dns/passthrough target. For gRPC targets the endpoint is in
+// the path (dns:///host:port) and any authority is a DNS server, not the
+// endpoint.
+func upstreamHost(addr string) (string, bool) {
+	s := strings.TrimSpace(addr)
+	if s == "" {
+		return "", false
+	}
+	if strings.Contains(s, "://") {
+		u, err := url.Parse(s)
+		if err != nil {
+			return "", false
+		}
+		switch strings.ToLower(u.Scheme) {
+		case "http", "https":
+			if h := u.Hostname(); h != "" {
+				return h, true
+			}
+			return "", false
+		case "dns", "passthrough":
+			if ep := strings.TrimLeft(u.Path, "/"); ep != "" {
+				if i := strings.Index(ep, "/"); i >= 0 {
+					ep = ep[:i]
+				}
+				return hostPortHost(ep)
+			}
+			if h := u.Hostname(); h != "" {
+				return h, true
+			}
+			return "", false
+		default:
+			return "", false
+		}
+	}
+	// A gRPC target without slashes, dns:host:port or dns:/host:port: the
+	// endpoint is the opaque part or the path.
+	if i := strings.Index(s, ":"); i > 0 {
+		switch strings.ToLower(s[:i]) {
+		case "dns", "passthrough":
+			u, err := url.Parse(s)
+			if err != nil {
+				return "", false
+			}
+			ep := u.Path
+			if ep == "" {
+				ep = u.Opaque
+			}
+			ep = strings.TrimLeft(ep, "/")
+			if j := strings.Index(ep, "/"); j >= 0 {
+				ep = ep[:j]
+			}
+			return hostPortHost(ep)
+		}
+	}
+	// Plain host[:port][/path], tolerating leading slashes as in //host:port
+	// and gRPC targets such as /host:port.
+	s = strings.TrimLeft(s, "/")
+	if i := strings.Index(s, "/"); i >= 0 {
+		s = s[:i]
+	}
+	return hostPortHost(s)
+}
+
+// hostPortHost extracts the host from a host, host:port or [host][:port].
+// A present port must be numeric; userinfo is rejected rather than guessed.
+func hostPortHost(s string) (string, bool) {
+	if s == "" || strings.ContainsAny(s, "@ \t\r\n") {
+		return "", false
+	}
+	if strings.HasPrefix(s, "[") {
+		if host, port, err := net.SplitHostPort(s); err == nil {
+			if host == "" || (port != "" && !isNumericPort(port)) {
+				return "", false
+			}
+			return host, true
+		}
+		if strings.HasSuffix(s, "]") && len(s) > 2 {
+			return s[1 : len(s)-1], true
+		}
+		return "", false
+	}
+	switch strings.Count(s, ":") {
+	case 0:
+		return s, true
+	case 1:
+		host, port, err := net.SplitHostPort(s)
+		if err != nil || host == "" || !isNumericPort(port) {
+			return "", false
+		}
+		return host, true
+	default:
+		return "", false
+	}
+}
+
+func isNumericPort(s string) bool {
+	if s == "" {
+		return false
+	}
+	for _, r := range s {
+		if r < '0' || r > '9' {
+			return false
+		}
+	}
+	return true
+}
+
+// fallbackKey returns key for the fallback upstream at addr named by the
+// config field field, but only when that upstream is a TronGrid host: the
+// key belongs to TronGrid and must not leak to other upstreams (for example
+// a private proxy forwarding to third-party nodes). A withheld key is
+// logged once, naming only the field, never the key or the address, which
+// may embed credentials.
+func (n *Node) fallbackKey(addr, key, field string) string {
+	if key == "" || addr == "" {
+		return ""
+	}
+	if isTronGridUpstream(addr) {
+		return key
+	}
+	n.logf("fallback: withholding TRON-PRO-API-KEY from %s: upstream host is not trongrid.io", field)
+	return ""
 }
 
 func httpConfig(url, key string) forkfetch.HTTPConfig {
@@ -158,17 +312,17 @@ func (n *Node) upstreams() (engine.Upstreams, error) {
 		return u, err
 	}
 	if u.Full == nil {
-		if u.Full, err = n.dial(f.GRPC, key); err != nil {
+		if u.Full, err = n.dial(f.GRPC, n.fallbackKey(f.GRPC, key, "fallback.grpc")); err != nil {
 			return u, err
 		}
 	}
 	if u.Solidity == nil {
-		if u.Solidity, err = n.dial(f.GRPCSolidity, key); err != nil {
+		if u.Solidity, err = n.dial(f.GRPCSolidity, n.fallbackKey(f.GRPCSolidity, key, "fallback.grpc_solidity")); err != nil {
 			return u, err
 		}
 	}
 	if u.Storage == nil && f.JSONRPC != "" {
-		u.Storage = forkfetch.NewJSONRPC(httpConfig(f.JSONRPC, key))
+		u.Storage = forkfetch.NewJSONRPC(httpConfig(f.JSONRPC, n.fallbackKey(f.JSONRPC, key, "fallback.jsonrpc")))
 	}
 	return u, nil
 }
