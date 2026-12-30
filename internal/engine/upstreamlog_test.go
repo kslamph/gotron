@@ -33,6 +33,7 @@ type downUpstream struct {
 	genesis      *core.Block
 	err, genErr  error
 	genesisCalls int
+	during       func() // run on non-genesis calls, before err is returned
 }
 
 func (u *downUpstream) Invoke(_ context.Context, method string, args, reply any, _ ...grpc.CallOption) error {
@@ -43,6 +44,9 @@ func (u *downUpstream) Invoke(_ context.Context, method string, args, reply any,
 		}
 		proto.Merge(reply.(proto.Message), u.genesis)
 		return nil
+	}
+	if u.during != nil {
+		u.during()
 	}
 	return u.err
 }
@@ -143,7 +147,7 @@ func TestUpstreamLogFailureAndThrottle(t *testing.T) {
 		}
 	}
 	account()
-	expect(t, logs, "fallback upstream: Wallet/GetAccount failed: Unavailable")
+	expect(t, logs, "fallback upstream: Wallet/GetAccount failed: Unavailable after 0s")
 	account()
 	*clock = clock.Add(upstreamLogInterval - time.Second)
 	account()
@@ -151,10 +155,10 @@ func TestUpstreamLogFailureAndThrottle(t *testing.T) {
 	if _, err := node.ListWitnesses(ctx, false); err == nil {
 		t.Fatal("ListWitnesses succeeded")
 	}
-	expect(t, logs, "fallback upstream: Wallet/ListWitnesses failed: Unavailable")
+	expect(t, logs, "fallback upstream: Wallet/ListWitnesses failed: Unavailable after 0s")
 	*clock = clock.Add(time.Second)
 	account()
-	expect(t, logs, "fallback upstream: Wallet/GetAccount failed: Unavailable (2 more since the last report)")
+	expect(t, logs, "fallback upstream: Wallet/GetAccount failed: Unavailable after 0s (2 more since the last report)")
 }
 
 func TestUpstreamLogSilence(t *testing.T) {
@@ -197,7 +201,7 @@ func TestUpstreamLogDeadline(t *testing.T) {
 	up := &downUpstream{genesis: genesisBlock, err: status.Error(codes.DeadlineExceeded, "")}
 	node, logs, _ := newNode(t, errUnrouted, Upstreams{Full: up})
 	_, _ = node.ListWitnesses(context.Background(), false)
-	expect(t, logs, "fallback upstream: Wallet/ListWitnesses failed: DeadlineExceeded")
+	expect(t, logs, "fallback upstream: Wallet/ListWitnesses failed: DeadlineExceeded after 0s")
 }
 
 func TestUpstreamLogUnverified(t *testing.T) {
@@ -206,9 +210,9 @@ func TestUpstreamLogUnverified(t *testing.T) {
 	if err := node.Verify(context.Background()); err != nil {
 		t.Fatal(err)
 	}
-	expect(t, logs, "fallback upstream: WalletSolidity/GetBlockByNum (chain check) failed: Unavailable")
+	expect(t, logs, "fallback upstream: WalletSolidity/GetBlockByNum (chain check) failed: Unavailable after 0s")
 	_, _ = node.GetAccount(context.Background(), tron.Address{0: 0x41}, true)
-	expect(t, logs, "fallback upstream: WalletSolidity/GetAccount failed: solidity node upstream: cannot verify its chain")
+	expect(t, logs, "fallback upstream: WalletSolidity/GetAccount failed: solidity node upstream: cannot verify its chain after 0s")
 }
 
 func TestUpstreamLogChainMismatch(t *testing.T) {
@@ -251,7 +255,7 @@ func TestUpstreamLogStorage(t *testing.T) {
 	} {
 		node, logs, _ := newNode(t, errUnrouted, Upstreams{Storage: downStorage{genesis: genesisID(t), err: err}})
 		_, _ = node.GetStorageAt(context.Background(), tron.Address{0: 0x41}, tron.Hash{})
-		expect(t, logs, "fallback upstream: eth_getStorageAt failed: "+want)
+		expect(t, logs, "fallback upstream: eth_getStorageAt failed: "+want+" after 0s")
 	}
 }
 
@@ -263,14 +267,128 @@ func TestUpstreamLogNilAndConcurrent(t *testing.T) {
 
 	logs := &logCapture{}
 	l := newUpstreamLog(logs.logf)
+	clock := time.Unix(1000, 0)
+	l.now = func() time.Time { return clock }
 	var wg sync.WaitGroup
 	for range 50 {
 		wg.Add(1)
 		go func() {
 			defer wg.Done()
-			l.failed(context.Background(), "/protocol.Wallet/GetAccount", status.Error(codes.Unavailable, ""))
+			l.failed(context.Background(), "/protocol.Wallet/GetAccount", clock, status.Error(codes.Unavailable, ""))
 		}()
 	}
 	wg.Wait()
-	expect(t, logs, "fallback upstream: Wallet/GetAccount failed: Unavailable")
+	expect(t, logs, "fallback upstream: Wallet/GetAccount failed: Unavailable after 0s")
+}
+
+// raceContext has a real-clock deadline and a canned Err, reproducing the
+// server-side race where a transport timer or client reset cancels the
+// context (Err == Canceled) instead of its deadline timer firing.
+type raceContext struct {
+	context.Context
+	deadline time.Time
+	err      error
+}
+
+func (c raceContext) Deadline() (time.Time, bool) { return c.deadline, true }
+func (c raceContext) Err() error                  { return c.err }
+
+// newTestLog returns a log on a frozen fake clock. Deadlines in these tests
+// are real-clock times, as context deadlines are; the fake governs only
+// the throttle and the reported elapsed time.
+func newTestLog() (*upstreamLog, *logCapture, *time.Time) {
+	logs := &logCapture{}
+	l := newUpstreamLog(logs.logf)
+	clock := time.Unix(1000, 0)
+	l.now = func() time.Time { return clock }
+	return l, logs, &clock
+}
+
+func TestUpstreamLogCanceledAtDeadline(t *testing.T) {
+	cancelledCtx, cancel := context.WithCancel(context.Background())
+	cancel()
+	past := time.Now().Add(-time.Second)
+	deadlineLine := "fallback upstream: Wallet/GetAccount failed: DeadlineExceeded after 0s"
+	for name, tc := range map[string]struct {
+		ctx  context.Context
+		err  error
+		want []string
+	}{
+		"canceled after the deadline": {
+			ctx:  raceContext{Context: context.Background(), deadline: past, err: context.Canceled},
+			err:  status.Error(codes.Canceled, ""),
+			want: []string{deadlineLine},
+		},
+		"canceled within the tolerance": {
+			ctx:  raceContext{Context: context.Background(), deadline: time.Now().Add(deadlineTolerance / 2), err: context.Canceled},
+			err:  context.Canceled,
+			want: []string{deadlineLine},
+		},
+		"deadline exceeded with a canceled status": {
+			ctx:  raceContext{Context: context.Background(), deadline: past, err: context.DeadlineExceeded},
+			err:  status.Error(codes.Canceled, ""),
+			want: []string{deadlineLine},
+		},
+		"genuine deadline exceeded": {
+			ctx:  raceContext{Context: context.Background(), deadline: past, err: context.DeadlineExceeded},
+			err:  context.DeadlineExceeded,
+			want: []string{deadlineLine},
+		},
+		"early cancel well before the deadline": {
+			ctx: raceContext{Context: context.Background(), deadline: time.Now().Add(time.Minute), err: context.Canceled},
+			err: status.Error(codes.Canceled, ""),
+		},
+		"cancel without a deadline": {
+			ctx: cancelledCtx,
+			err: status.Error(codes.Canceled, ""),
+		},
+		"canceled status without a deadline": {
+			ctx: context.Background(),
+			err: context.Canceled,
+		},
+		"NotFound after the deadline": {
+			ctx: raceContext{Context: context.Background(), deadline: past, err: context.Canceled},
+			err: status.Error(codes.NotFound, secret),
+		},
+		"forkfetch NotFound after the deadline": {
+			ctx: raceContext{Context: context.Background(), deadline: past, err: context.Canceled},
+			err: fmt.Errorf("missing: %w", forkfetch.ErrNotFound),
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			l, logs, clock := newTestLog()
+			l.failed(tc.ctx, "/protocol.Wallet/GetAccount", *clock, tc.err)
+			expect(t, logs, tc.want...)
+		})
+	}
+}
+
+func TestUpstreamLogCanceledDeadlineThrottled(t *testing.T) {
+	l, logs, clock := newTestLog()
+	ctx := raceContext{Context: context.Background(), deadline: time.Now().Add(-time.Second), err: context.Canceled}
+	err := status.Error(codes.Canceled, "")
+	for range 3 {
+		l.failed(ctx, "/protocol.Wallet/GetAccount", *clock, err)
+	}
+	expect(t, logs, "fallback upstream: Wallet/GetAccount failed: DeadlineExceeded after 0s")
+	*clock = clock.Add(upstreamLogInterval)
+	l.failed(ctx, "/protocol.Wallet/GetAccount", *clock, err)
+	expect(t, logs, "fallback upstream: Wallet/GetAccount failed: DeadlineExceeded after 0s (2 more since the last report)")
+}
+
+func TestUpstreamLogElapsed(t *testing.T) {
+	// Directly: the start is the beginning of the call, on the fake clock.
+	l, logs, clock := newTestLog()
+	start := *clock
+	*clock = clock.Add(137 * time.Millisecond)
+	l.failed(context.Background(), "/protocol.Wallet/GetAccount", start, status.Error(codes.Unavailable, ""))
+	expect(t, logs, "fallback upstream: Wallet/GetAccount failed: Unavailable after 137ms")
+
+	// Through the guarded call: start is taken before verification and the
+	// upstream call, so time spent in either is reported.
+	up := &downUpstream{genesis: genesisBlock, err: status.Error(codes.Unavailable, "")}
+	node, logs, clock := newNode(t, errUnrouted, Upstreams{Full: up})
+	up.during = func() { *clock = clock.Add(250 * time.Millisecond) }
+	_, _ = node.GetAccount(context.Background(), tron.Address{0: 0x41}, false)
+	expect(t, logs, "fallback upstream: Wallet/GetAccount failed: Unavailable after 250ms")
 }
