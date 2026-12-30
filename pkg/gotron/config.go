@@ -248,7 +248,11 @@ type FallbackConfig struct {
 	GRPCSolidity string `yaml:"grpc_solidity"` // WalletSolidity, host:port
 	JSONRPC      string `yaml:"jsonrpc"`       // URL, for contract storage
 	TLS          bool   `yaml:"tls"`           // for the two gRPC upstreams
-	APIKeyEnv    string `yaml:"api_key_env"`
+	// APIKeyEnv names an environment variable holding a TRON-PRO-API-KEY.
+	// It is sent only to a fallback upstream whose host is trongrid.io or a
+	// subdomain of it, each upstream checked separately; for any other
+	// upstream the key is withheld and a startup log line names the field.
+	APIKeyEnv string `yaml:"api_key_env"`
 }
 
 // ZkSnarkConfig names Sapling parameter files. Shielded TRC-20 is not

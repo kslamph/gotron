@@ -155,9 +155,13 @@ is optional, but changes what a follower can do:
 Further upstreams are set in YAML only: contract storage reads such as
 `eth_getStorageAt` need `fallback.jsonrpc`, a WalletSolidity upstream is
 `fallback.grpc_solidity`, and the gRPC upstreams use TLS only with
-`fallback.tls: true`. State and receipt queries on `/walletsolidity` and
-`WalletSolidity` are forwarded only to the solidity gRPC upstream
-(`fallback.grpc_solidity`) and fail without it.
+`fallback.tls: true`. `fallback.api_key_env` names an environment variable
+holding a TRON-PRO-API-KEY; it is sent only to a fallback upstream whose
+host is `trongrid.io` or a subdomain of it (each upstream is checked
+separately) and is withheld, with a startup log line naming the field, from
+any other upstream such as a private proxy. State and receipt queries on
+`/walletsolidity` and `WalletSolidity` are forwarded only to the solidity
+gRPC upstream (`fallback.grpc_solidity`) and fail without it.
 
 - Logs and forwarded state are the upstream's word; the follower cannot verify
   them.
