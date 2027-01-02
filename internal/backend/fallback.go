@@ -302,8 +302,7 @@ func (f *fallback) TransactionInfosByBlockNum(ctx context.Context, num int64, so
 	v, err := f.local.TransactionInfosByBlockNum(ctx, num, solid)
 	req := &api.NumberMessage{Num: num}
 	remote := when(f.up != nil, func() ([]*core.TransactionInfo, error) {
-		r, err := f.up.GetTransactionInfoByBlockNum(ctx, req)
-		return r.GetTransactionInfo(), err
+		return f.receipts(ctx, num)
 	})
 	if solid {
 		remote = when(f.sol != nil, func() ([]*core.TransactionInfo, error) {
@@ -312,6 +311,42 @@ func (f *fallback) TransactionInfosByBlockNum(ctx context.Context, num int64, so
 		})
 	}
 	return route(ctx, v, err, remote)
+}
+
+const (
+	receiptsWait  = 3 * time.Second
+	receiptsRetry = 250 * time.Millisecond
+)
+
+// receipts asks the upstream for the receipts of block num. Local often has
+// a new block before the upstream does, which then replies with an empty
+// list; a caller could not tell that from a block without transactions. So
+// while local holds the block, fewer receipts than its transactions are
+// waited for briefly and then an error.
+func (f *fallback) receipts(ctx context.Context, num int64) ([]*core.TransactionInfo, error) {
+	want := 0
+	if b, err := f.local.BlockByNum(ctx, num, false); err == nil {
+		want = len(b.GetTransactions())
+	}
+	giveUp := time.Now().Add(receiptsWait)
+	if d, ok := ctx.Deadline(); ok && d.Before(giveUp) {
+		giveUp = d
+	}
+	for {
+		r, err := f.up.GetTransactionInfoByBlockNum(ctx, &api.NumberMessage{Num: num})
+		got := len(r.GetTransactionInfo())
+		if err != nil || got >= want {
+			return r.GetTransactionInfo(), err
+		}
+		if time.Now().Add(receiptsRetry).After(giveUp) {
+			return nil, Errorf(ErrUpstream, "block %d has %d of %d receipts so far", num, got, want)
+		}
+		select {
+		case <-ctx.Done():
+			return nil, ctx.Err()
+		case <-time.After(receiptsRetry):
+		}
+	}
 }
 
 // State reads.

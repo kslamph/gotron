@@ -8,6 +8,7 @@ import (
 	"strings"
 	"sync"
 	"testing"
+	"time"
 
 	"github.com/kslamph/gotron/internal/eventbus"
 	"github.com/kslamph/gotron/internal/forkfetch"
@@ -507,6 +508,55 @@ func TestFallbackAccountByID(t *testing.T) {
 		b = WithUpstreamFallback(newLocal(t, ErrNotFound), api.NewWalletClient(conn), api.NewWalletSolidityClient(conn))
 		if a, err := b.GetAccountByID(ctx, []byte("some-id-1"), solid); !errors.Is(err, ErrNotFound) {
 			t.Fatal(a, err)
+		}
+	}
+}
+
+// lateReceipts replies with too few receipts until the given call.
+type lateReceipts struct {
+	fakeConn
+	after int
+	full  *api.TransactionInfoList
+}
+
+func (c *lateReceipts) Invoke(ctx context.Context, method string, args, reply any, opts ...grpc.CallOption) error {
+	if err := c.fakeConn.Invoke(ctx, method, args, reply, opts...); err != nil {
+		return err
+	}
+	if method == api.Wallet_GetTransactionInfoByBlockNum_FullMethodName && len(c.calls) >= c.after {
+		proto.Merge(reply.(proto.Message), c.full)
+	}
+	return nil
+}
+
+// Local has a block before the upstream has its receipts. They are waited
+// for, and missing ones are an error, never an empty answer.
+func TestFallbackWaitsForReceipts(t *testing.T) {
+	local := newLocal(t, ErrUnsupportedInFollowerMode)
+	delete(local.Fail, "BlockByNum")
+	b := block(1)
+	b.Transactions = []*core.Transaction{{}, {}}
+	local.Blocks = append(local.Blocks[:1], b, block(2))
+	full := &api.TransactionInfoList{TransactionInfo: []*core.TransactionInfo{{Id: []byte{1}}, {Id: []byte{2}}}}
+
+	conn := &lateReceipts{after: 3, full: full}
+	f := WithUpstreamFallback(local, api.NewWalletClient(conn), nil)
+	if got, err := f.TransactionInfosByBlockNum(t.Context(), 1, false); err != nil || len(got) != 2 || len(conn.calls) != 3 {
+		t.Errorf("late receipts: %d receipts, %v, %d calls", len(got), err, len(conn.calls))
+	}
+
+	conn = &lateReceipts{after: 1000, full: full}
+	f = WithUpstreamFallback(local, api.NewWalletClient(conn), nil)
+	ctx, cancel := context.WithTimeout(t.Context(), 600*time.Millisecond)
+	defer cancel()
+	if got, err := f.TransactionInfosByBlockNum(ctx, 1, false); !errors.Is(err, ErrUpstream) {
+		t.Errorf("no receipts: %d receipts, %v", len(got), err)
+	}
+	// A block without transactions, and one local does not hold, need no wait.
+	for _, num := range []int64{2, 99} {
+		before := len(conn.calls)
+		if got, err := f.TransactionInfosByBlockNum(t.Context(), num, false); err != nil || len(got) != 0 || len(conn.calls) != before+1 {
+			t.Errorf("block %d: %d receipts, %v", num, len(got), err)
 		}
 	}
 }
