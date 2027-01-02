@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"net"
+	"regexp"
 	"slices"
 	"sync"
 	"testing"
@@ -229,8 +230,10 @@ func TestFollowerFallbackLogsFailure(t *testing.T) {
 	}
 	mu.Lock()
 	defer mu.Unlock()
-	if want := "fallback upstream: Wallet/GetAccountNet failed: Unimplemented after 0s"; !slices.Contains(lines, want) {
-		t.Fatalf("logged %q, want %q", lines, want)
+	// The duration of a real call varies.
+	want := regexp.MustCompile(`^fallback upstream: Wallet/GetAccountNet failed: Unimplemented after \d+(\.\d+)?m?s$`)
+	if !slices.ContainsFunc(lines, want.MatchString) {
+		t.Fatalf("logged %q, want a line like %q", lines, want)
 	}
 }
 
