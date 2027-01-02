@@ -30,8 +30,23 @@ jobs:
           cpkg=$(echo "$pkgs" | paste -sd,)
           go test -covermode=atomic -coverprofile=coverage.txt -coverpkg="$cpkg" $pkgs
       - run: go test -race ./...
+      - uses: actions/cache@v5
+        id: params
+        with:
+          path: build/params
+          key: sapling-params-v1
+      - name: Download Sapling parameters for the shielded TRC-20 scenario
+        if: steps.params.outputs.cache-hit != 'true'
+        run: |
+          mkdir -p build/params
+          for f in sapling-spend.params sapling-output.params; do
+            curl -fsSL --retry 3 --max-time 300 -o "build/params/$f" \
+              "https://raw.githubusercontent.com/tronprotocol/java-tron/GreatVoyage-v4.8.3/framework/src/main/resources/params/$f"
+          done
       - name: End-to-end tests
         working-directory: e2e
+        env:
+          TRON_ZKSNARK_PARAMS: ${{ github.workspace }}/build/params
         run: go test ./...
       - uses: codecov/codecov-action@v7
         with:

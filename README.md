@@ -290,6 +290,10 @@ client library, keeping that dependency out of the main module:
 cd e2e && go test ./...
 ```
 
+Its shielded TRC-20 scenario creates proofs, so it needs TRON's two Sapling
+parameter files. `TRON_ZKSNARK_PARAMS` names their directory; without it the
+scenario is skipped.
+
 ## Regenerating protobufs
 
 ```sh
