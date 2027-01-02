@@ -388,3 +388,42 @@ func TestNodePoolClassifiesNginxReplies(t *testing.T) {
 		_ = srv.Close()
 	}
 }
+
+// Another client behind the same address can use up every node's limit at
+// once. The call must wait for a slot rather than fail on the quick refusals.
+func TestNodePoolOutlastsThrottlingByAll(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		var fakes []*poolFake
+		for i := range 4 {
+			fakes = append(fakes, &poolFake{latency: time.Duration(i+1) * time.Millisecond})
+		}
+		// A node that is never usable must not get in the way.
+		p := startPool(t, append(fakes, &poolFake{otherNet: true})...)
+		time.Sleep(5 * time.Second)
+		for _, f := range fakes {
+			f.set(func(f *poolFake) { f.err = errThrottled })
+		}
+		time.AfterFunc(300*time.Millisecond, func() {
+			for _, f := range fakes {
+				f.set(func(f *poolFake) { f.err = nil })
+			}
+		})
+		start := time.Now()
+		if err := getAccount(t.Context(), p); err != nil {
+			t.Fatalf("after %s: %v", time.Since(start), err)
+		}
+		if d := time.Since(start); d > time.Second {
+			t.Errorf("took %s", d)
+		}
+
+		// Endless throttling still ends the call.
+		for _, f := range fakes {
+			f.set(func(f *poolFake) { f.err = errThrottled })
+		}
+		ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
+		defer cancel()
+		if err := getAccount(ctx, p); err == nil {
+			t.Error("success while throttled")
+		}
+	})
+}

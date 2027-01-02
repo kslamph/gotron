@@ -30,7 +30,8 @@ const (
 	DefaultNodeInterval = 350 * time.Millisecond
 
 	maxNodeInterval = 30 * time.Second // while a node keeps throttling
-	maxAttempts     = 3                // per call, hedges included
+	maxAttempts     = 3                // per call, hedges included, throttled ones not
+	maxThrottled    = 10               // throttled attempts per call
 	maxSlotWait     = 10 * time.Second // for a call without a deadline
 
 	minHedgeDelay = 250 * time.Millisecond
@@ -227,9 +228,9 @@ func (p *NodePool) Invoke(ctx context.Context, method string, args, reply any, o
 	callCtx, cancel := context.WithCancel(ctx)
 	defer cancel() // abandons the slower attempts
 
-	results := make(chan poolResult, maxAttempts)
+	results := make(chan poolResult, maxAttempts+maxThrottled)
 	tried := map[*poolNode]bool{}
-	launched, running := 0, 0
+	launched, running, throttled := 0, 0, 0
 	hedge := time.NewTimer(time.Hour)
 	defer hedge.Stop()
 	launch := func(idleOnly bool) error {
@@ -288,8 +289,12 @@ func (p *NodePool) Invoke(ctx context.Context, method string, args, reply any, o
 			if kind == callFinal && !empty {
 				return r.err
 			}
-			if kind == callThrottled && len(tried) == len(p.nodes) {
-				clear(tried) // a busy node may be asked again, after its pause
+			if kind == callThrottled && throttled < maxThrottled {
+				// Busy is not broken: the attempt does not count, and the
+				// node may be asked again in its next slot.
+				throttled++
+				launched--
+				delete(tried, r.node)
 			}
 			if running > 0 || launch(false) == nil {
 				continue
