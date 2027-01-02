@@ -205,15 +205,11 @@ func httpConfig(url, key string) forkfetch.HTTPConfig {
 	return c
 }
 
-func (n *Node) verifier() (ZkSnarkVerifier, error) {
-	if n.o.zk != nil || n.cfg.ZkSnark == (ZkSnarkConfig{}) {
-		return n.o.zk, nil
+func (n *Node) verifier() ZkSnarkVerifier {
+	if n.o.zk != nil {
+		return n.o.zk
 	}
-	v := zksnark.DefaultVerifier()
-	if err := v.Init(n.cfg.ZkSnark.SpendParams, n.cfg.ZkSnark.OutputParams); err != nil {
-		return nil, fmt.Errorf("gotron: zksnark: %w", err)
-	}
-	return v, nil
+	return zksnark.DefaultVerifier()
 }
 
 func (n *Node) forkFetcher(ctx context.Context) (*forkfetch.Fetcher, error) {
@@ -253,10 +249,7 @@ func (n *Node) startDev(ctx context.Context) (Backend, func(), error) {
 	if err != nil {
 		return nil, nil, err
 	}
-	zk, err := n.verifier()
-	if err != nil {
-		return nil, nil, err
-	}
+	zk := n.verifier()
 	cfg := engine.DevConfig{
 		DisableAdmin: n.cfg.RPC.DisableAdmin,
 		Strategy:     devchain.MiningStrategy(m.Strategy), BlockInterval: m.BlockInterval,

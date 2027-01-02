@@ -11,9 +11,11 @@
 //     getFrontierSlot and the UNCOMMITTED empty-node ladder), energy
 //     constants, and input validation. This layer is fully testable without
 //     a real backend, using a mock Crypto.
-//   - Cryptographic primitives (the Crypto interface): not implemented in
-//     this release, so shielded TRC-20 is not supported out of the box.
-//     A custom verifier can be injected with gotron.WithZkSnarkVerifier.
+//   - Cryptographic primitives (the Crypto interface), backed by the
+//     pure-Go github.com/kslamph/tron-zksnark module: TRON's Sapling
+//     verifying keys are embedded in it, so no parameter files are needed.
+//     DefaultVerifier returns the shared verifier built on it; a custom
+//     verifier can be injected with gotron.WithZkSnarkVerifier.
 //
 // Return-value convention mirrors java-tron: Verify* precompiles always
 // "succeed" at the call level (ok=true) and signal proof failure with a
@@ -26,7 +28,6 @@ package zksnark
 
 import (
 	"encoding/binary"
-	"errors"
 	"math"
 	"sync"
 )
@@ -60,10 +61,6 @@ var TransferInputSizes = [4]int{2080, 2368, 2464, 2752}
 
 // treeWidth is java-tron's TREE_WIDTH = 1<<32 (Sapling tree capacity).
 const treeWidth int64 = 1 << 32
-
-// ErrZkSnarkDisabled is returned when the verifier has no cryptographic
-// backend: shielded TRC-20 is not supported in this release.
-var ErrZkSnarkDisabled = errors.New("zksnark: shielded TRC-20 is not supported in this release")
 
 // Crypto is the cryptographic primitive interface a verifier backend
 // implements (test doubles do so in this package's tests).
@@ -103,8 +100,8 @@ type Crypto interface {
 //	MerkleHash(input []byte) (output []byte, ok bool)
 //
 // The zero value is a disabled verifier. Use NewVerifier with a Crypto
-// backend; DefaultVerifier is disabled in this release. Verifier is safe
-// for concurrent use.
+// backend, or DefaultVerifier for the shared sapling-backed verifier.
+// Verifier is safe for concurrent use.
 type Verifier struct {
 	crypto Crypto
 

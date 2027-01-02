@@ -3,8 +3,7 @@ package zksnark
 import "encoding/binary"
 
 // MerkleHashFunc hashes two child nodes at the given level (0..31 in
-// insertLeaves; the standalone MerkleHash precompile accepts 0..63, the
-// 6-bit Pedersen personalization range).
+// insertLeaves; the standalone MerkleHash precompile accepts 0..62).
 type MerkleHashFunc func(level int, left, right [32]byte) ([32]byte, bool)
 
 // Frontier is the 33-word incremental-tree frontier carried in
@@ -385,8 +384,8 @@ func (v *Verifier) VerifyTransferProof(data []byte) ([]byte, bool) {
 // right [64..96]. Returns the 32-byte Pedersen Merkle CRH. Extra trailing
 // bytes are ignored (Java arraycopy from fixed offsets). Short input or an
 // out-of-personalization-range level fails the call: (nil, false), matching
-// Java's Pair(false, EMPTY). Levels above 63 do not fit the 6-bit Pedersen
-// personalization and are rejected rather than silently truncated.
+// Java's Pair(false, EMPTY). Levels above 62 are rejected (java-tron's
+// MerkleHashParams.valid range), rather than silently truncated.
 func (v *Verifier) MerkleHash(data []byte) ([]byte, bool) {
 	if !v.Enabled() {
 		return nil, false
@@ -395,7 +394,7 @@ func (v *Verifier) MerkleHash(data []byte) ([]byte, bool) {
 		return nil, false
 	}
 	level := parseIntSafe(data, 0)
-	if level < 0 || level > 63 {
+	if level < 0 || level > 62 {
 		return nil, false
 	}
 	left := slice32(data, 32)

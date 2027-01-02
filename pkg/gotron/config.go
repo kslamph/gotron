@@ -67,7 +67,6 @@ type Config struct {
 	Fork     ForkConfig     `yaml:"fork"`
 	P2P      P2PConfig      `yaml:"p2p"`
 	Fallback FallbackConfig `yaml:"fallback"`
-	ZkSnark  ZkSnarkConfig  `yaml:"zksnark"`
 	Events   EventsConfig   `yaml:"events"`
 }
 
@@ -253,14 +252,6 @@ type FallbackConfig struct {
 	// subdomain of it, each upstream checked separately; for any other
 	// upstream the key is withheld and a startup log line names the field.
 	APIKeyEnv string `yaml:"api_key_env"`
-}
-
-// ZkSnarkConfig names Sapling parameter files. Shielded TRC-20 is not
-// supported in this release, so setting it without WithZkSnarkVerifier
-// fails with ErrZkSnarkDisabled.
-type ZkSnarkConfig struct {
-	SpendParams  string `yaml:"spend_params"`
-	OutputParams string `yaml:"output_params"`
 }
 
 // DefaultConfig returns the defaults for mode. RPC addresses are left
