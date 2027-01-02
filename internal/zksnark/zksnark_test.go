@@ -4,7 +4,6 @@ import (
 	"bytes"
 	"crypto/sha256"
 	"encoding/binary"
-	"errors"
 	"math"
 	"sync"
 	"testing"
@@ -608,11 +607,13 @@ func TestMerkleHashPrecompileFake(t *testing.T) {
 	if ok || out != nil {
 		t.Errorf("short: ok=%v out=%x, want false+nil", ok, out)
 	}
-	// Level beyond the 6-bit personalization fails.
-	big := make([]byte, 96)
-	putWord64(big, 0, 64)
-	if out, ok = v.MerkleHash(big); ok || out != nil {
-		t.Errorf("level=64: ok=%v, want false+nil", ok)
+	// Levels above 62 fail (java-tron's MerkleHashParams.valid range).
+	for _, level := range []uint64{63, 64} {
+		big := make([]byte, 96)
+		putWord64(big, 0, level)
+		if out, ok = v.MerkleHash(big); ok || out != nil {
+			t.Errorf("level=%d: ok=%v, want false+nil", level, ok)
+		}
 	}
 	// Trailing bytes beyond 96 are ignored by Java (fixed offsets).
 	long := append(append([]byte{}, in...), 0xFF, 0xEE)
@@ -708,14 +709,11 @@ func TestConcurrentUse(t *testing.T) {
 	wg.Wait()
 }
 
-// --- Energies / disabled-init error type ----------------------------------------
+// --- Energies ---------------------------------------------------------------
 
 func TestEnergyConstants(t *testing.T) {
 	if EnergyVerifyMintProof != 150000 || EnergyVerifyTransferProof != 200000 ||
 		EnergyVerifyBurnProof != 150000 || EnergyMerkleHash != 500 {
 		t.Errorf("energy constants drifted from java-tron")
-	}
-	if !errors.Is(ErrZkSnarkDisabled, ErrZkSnarkDisabled) {
-		t.Error("ErrZkSnarkDisabled must be comparable")
 	}
 }

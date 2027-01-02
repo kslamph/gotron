@@ -8,6 +8,7 @@ require (
 	github.com/ethereum/go-ethereum v1.17.12
 	github.com/golang/snappy v1.0.1-0.20261222110205-55347f87e196
 	github.com/holiman/uint256 v1.3.2
+	github.com/kslamph/tron-zksnark v0.0.0-20270102020842-636953bca11e
 	golang.org/x/crypto v0.62.0
 	golang.org/x/sync v0.25.0
 	google.golang.org/grpc v1.86.0

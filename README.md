@@ -33,18 +33,25 @@ local devnet, fork a live network, or follow one over P2P.
 The gateways cover a subset of java-tron's and Ethereum's APIs, not every
 method. Use any standard TRON client, or an Ethereum client for JSON-RPC.
 
+Shielded TRC-20 contracts work in devnet and fork mode: the TVM shielded
+precompiles (`0x1000001` to `0x1000004`) are backed by the pure-Go
+[tron-zksnark](https://github.com/kslamph/tron-zksnark) module, whose embedded
+Sapling verifying keys mean no parameter files are needed. The cryptography
+has not been audited. Follower mode does not execute contracts.
+java-tron's gRPC helper methods for shielded transactions
+(`CreateShieldedTransaction*`, `CreateShieldedContractParameters*`,
+`GetNewShieldedAddress`, `ScanShieldedTRC20NotesBy*`,
+`IsShieldedTRC20ContractNoteSpent` and
+`GetTriggerInputForShieldedTRC20Contract`) are not served: clients build
+proofs locally instead, for example with tron-zksnark, and call the shielded
+contract through the normal paths.
+
 ## Limitations
 
 > - **Follower mode is stateless.** It keeps no account state, contract
 >   storage, receipts or history, only a window of recent blocks. It does not
 >   run the TVM, does not check the witness schedule, and is not a substitute
 >   for a full node.
-> - **Shielded TRC-20 (zk-SNARK) is not supported in this release.** In devnet
->   and fork mode, a contract's call to a shielded precompile (`0x1000001` to
->   `0x1000004`) fails: the call returns 0 and the energy forwarded to it is
->   not refunded. Contracts that depend on these precompiles will not behave as
->   they do on a live network. Do not set the `zksnark` config keys: devnet and
->   fork refuse to start with them.
 > - **Devnet and fork are development chains.** They do not take part in a
 >   network's consensus, and there is no maintenance cycle.
 > - **No TLS and no authentication** on any listener. See
@@ -282,6 +289,10 @@ client library, keeping that dependency out of the main module:
 ```sh
 cd e2e && go test ./...
 ```
+
+Its shielded TRC-20 scenario creates proofs, so it needs TRON's two Sapling
+parameter files. `TRON_ZKSNARK_PARAMS` names their directory; without it the
+scenario is skipped.
 
 ## Regenerating protobufs
 

@@ -10,7 +10,6 @@ import (
 	"github.com/kslamph/gotron/internal/forkfetch"
 	"github.com/kslamph/gotron/internal/p2p"
 	"github.com/kslamph/gotron/internal/tvm"
-	"github.com/kslamph/gotron/internal/zksnark"
 )
 
 // The aliases below make every type in this package's signatures usable by
@@ -133,7 +132,6 @@ var (
 	ErrUpstream                  = backend.ErrUpstream
 	ErrRejected                  = backend.ErrRejected
 	ErrChainMismatch             = engine.ErrChainMismatch
-	ErrZkSnarkDisabled           = zksnark.ErrZkSnarkDisabled
 	ErrSlowSubscriber            = eventbus.ErrSlowSubscriber
 	ErrBusClosed                 = eventbus.ErrBusClosed
 )

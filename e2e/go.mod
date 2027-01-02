@@ -4,7 +4,8 @@ go 1.27.5
 
 require (
 	github.com/kslamph/gotron v0.1.1
-	github.com/kslamph/tronlib/v2 v2.2.0
+	github.com/kslamph/tron-zksnark v0.0.0-20270102020842-636953bca11e
+	github.com/kslamph/tronlib/v2 v2.2.1-0.20270102025032-e3168c0ec5fe
 	golang.org/x/crypto v0.62.0
 	google.golang.org/protobuf v1.36.12
 )
@@ -43,7 +44,7 @@ require (
 	github.com/prometheus/common v0.75.0 // indirect
 	github.com/prometheus/procfs v0.23.0 // indirect
 	github.com/rogpeppe/go-internal v1.16.0 // indirect
-	github.com/shopspring/decimal v1.4.0 // indirect
+	github.com/shopspring/decimal v1.6.0 // indirect
 	golang.org/x/exp v0.0.0-20261221221335-b60be12c2001 // indirect
 	golang.org/x/net v0.65.0 // indirect
 	golang.org/x/sync v0.25.0 // indirect

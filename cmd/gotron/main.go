@@ -15,7 +15,6 @@ import (
 	"syscall"
 	"time"
 
-	"github.com/kslamph/gotron/internal/zksnark"
 	"github.com/kslamph/gotron/pkg/gotron"
 )
 
@@ -115,10 +114,6 @@ func printBanner(w io.Writer, cfg gotron.Config, node *gotron.Node, accounts []d
 	if network == "" {
 		network = "(local)"
 	}
-	ffi := "disabled (shielded TRC-20 is not supported in this release)"
-	if zksnark.FFIEnabled {
-		ffi = "enabled"
-	}
 	fmt.Fprintf(w, "gotron %s\n", buildVersion())
 	fmt.Fprintf(w, "mode:                 %s\n", cfg.Mode)
 	fmt.Fprintf(w, "network:              %s\n", network)
@@ -127,7 +122,6 @@ func printBanner(w io.Writer, cfg gotron.Config, node *gotron.Node, accounts []d
 	fmt.Fprintf(w, "WalletSolidity gRPC:  %s\n", addrOr(node.SolidityGRPCAddr(), cfg.RPC.GRPCSolidity))
 	fmt.Fprintf(w, "HTTP REST:            %s\n", addrOr(node.HTTPAddr(), cfg.RPC.HTTP))
 	fmt.Fprintf(w, "Ethereum JSON-RPC:    %s\n", addrOr(node.JSONRPCAddr(), cfg.RPC.JSONRPC))
-	fmt.Fprintf(w, "zksnark FFI:          %s\n", ffi)
 	if len(accounts) > 0 {
 		fmt.Fprintln(w, "funded dev accounts (deterministic and public — never use on mainnet):")
 		for _, a := range accounts {

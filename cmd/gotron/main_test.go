@@ -249,7 +249,7 @@ func TestDevnetRunAndSignalShutdown(t *testing.T) {
 		cancel()
 		t.Fatalf("no banner/grpc addr; out=%s errs=%s", out.String(), errs.String())
 	}
-	if !strings.Contains(out.String(), "chain ID:") || !strings.Contains(out.String(), "zksnark FFI:") {
+	if !strings.Contains(out.String(), "chain ID:") || strings.Contains(out.String(), "zksnark FFI:") {
 		t.Fatalf("banner incomplete:\n%s", out.String())
 	}
 

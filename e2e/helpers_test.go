@@ -369,11 +369,18 @@ func balanceOf(t *testing.T, cli *tronlib.Client, addr tronlib.Address) tronlib.
 	return b
 }
 
-// deployFullToken deploys e2e/testdata/fulltoken.hex via tronlib and waits
-// for solidification. Returns the contract address.
+// deployFullToken deploys e2e/testdata/fulltoken.hex; see deployHex.
 func deployFullToken(t *testing.T, cli *tronlib.Client, owner tronlib.Signer) tronlib.Address {
 	t.Helper()
-	raw, err := os.ReadFile(filepath.Join(e2eRoot(t), "testdata", "fulltoken.hex"))
+	return deployHex(t, cli, owner, "FullToken", "fulltoken.hex", nil)
+}
+
+// deployHex deploys bytecode from e2e/testdata with ABI-encoded constructor
+// arguments via tronlib and waits for solidification. Returns the contract
+// address.
+func deployHex(t *testing.T, cli *tronlib.Client, owner tronlib.Signer, name, file string, args []byte) tronlib.Address {
+	t.Helper()
+	raw, err := os.ReadFile(filepath.Join(e2eRoot(t), "testdata", file))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -382,13 +389,16 @@ func deployFullToken(t *testing.T, cli *tronlib.Client, owner tronlib.Signer) tr
 		t.Fatal(err)
 	}
 	deploy, err := cli.Account(owner.Address()).Deploy(testCtx(t), txtx.DeployParams{
-		Name:                       "FullToken",
-		Bytecode:                   code,
+		Name:                       name,
+		Bytecode:                   append(code, args...),
 		ConsumeUserResourcePercent: 100,
 		OriginEnergyLimit:          10_000_000,
 	})
 	if err != nil {
 		t.Fatalf("build deploy: %v", err)
+	}
+	if deploy, err = deploy.WithFeeLimit(1_000_000_000); err != nil {
+		t.Fatalf("deploy fee limit: %v", err)
 	}
 	signed, err := deploy.Sign(owner)
 	if err != nil {

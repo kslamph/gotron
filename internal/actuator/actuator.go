@@ -61,8 +61,7 @@ type Config struct {
 	// TVMConfig overrides the TVM rule set. Nil means tvm.DefaultConfig.
 	TVMConfig *tvm.Config
 	// ZkSnark overrides the shielded-precompile verifier. Nil means
-	// zksnark.DefaultVerifier() (disabled: shielded TRC-20 is not supported
-	// in this release).
+	// zksnark.DefaultVerifier().
 	ZkSnark tvm.ZkSnarkVerifier
 	// ProposalApprovals is the number of witness approvals that applies
 	// a proposal in devchain instant-apply mode (default 1). Java-tron

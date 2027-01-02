@@ -50,7 +50,7 @@ the backend (for example, state queries on a follower without a fallback).
 | `internal/eventbus` | In-process block, pending-transaction and log streams with replay. |
 | `internal/tronjson` | java-tron's HTTP JSON format. |
 | `internal/gateway` | The four gateways. |
-| `internal/zksnark` | Shielded-precompile parsing and verifier interface. No cryptographic backend is included in this release. |
+| `internal/zksnark` | Shielded-precompile parsing and frontier updates, backed by pure-Go `github.com/kslamph/tron-zksnark` (embedded verifying keys, no parameter files). |
 | `pb/` | Generated protobuf and gRPC code (java-tron's `core`, `api`, `p2p`, plus `gotron/v1`). |
 | `proto/gotron/v1` | gotron's `StreamService` and `AdminService` definitions. |
 | `scripts/` | Protobuf generation. |
