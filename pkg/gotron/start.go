@@ -22,8 +22,10 @@ import (
 	"github.com/kslamph/gotron/pb/api"
 
 	"google.golang.org/grpc"
+	"google.golang.org/grpc/backoff"
 	"google.golang.org/grpc/credentials"
 	"google.golang.org/grpc/credentials/insecure"
+	"google.golang.org/grpc/keepalive"
 	"google.golang.org/grpc/metadata"
 )
 
@@ -271,18 +273,19 @@ func (n *Node) startDev(ctx context.Context) (Backend, func(), error) {
 	return d, d.Start, nil
 }
 
-func (n *Node) dial(addr, key string) (grpc.ClientConnInterface, error) {
+func (n *Node) dial(addr, key string, useTLS bool, extra ...grpc.DialOption) (grpc.ClientConnInterface, error) {
 	if addr == "" {
 		return nil, nil
 	}
 	creds := insecure.NewCredentials()
-	if n.cfg.Fallback.TLS {
+	if useTLS {
 		creds = credentials.NewTLS(&tls.Config{MinVersion: tls.VersionTLS12})
 	}
 	opts := []grpc.DialOption{
 		grpc.WithTransportCredentials(creds),
 		grpc.WithDefaultCallOptions(grpc.MaxCallRecvMsgSize(maxUpstreamMessage)),
 	}
+	opts = append(opts, extra...)
 	if key != "" {
 		opts = append(opts, grpc.WithUnaryInterceptor(func(ctx context.Context, method string, req, reply any,
 			cc *grpc.ClientConn, invoker grpc.UnaryInvoker, o ...grpc.CallOption) error {
@@ -297,6 +300,43 @@ func (n *Node) dial(addr, key string) (grpc.ClientConnInterface, error) {
 	return conn, nil
 }
 
+// dialNodes connects the pool of fallback.grpc_nodes.
+func (n *Node) dialNodes(key string) (grpc.ClientConnInterface, error) {
+	network, err := n.cfg.network()
+	if err != nil {
+		return nil, fmt.Errorf("gotron: %w", err)
+	}
+	f := n.cfg.Fallback
+	opts := []grpc.DialOption{
+		// The pool decides when to try a node again, so gRPC must be ready to
+		// reconnect by then.
+		grpc.WithConnectParams(grpc.ConnectParams{
+			Backoff:           backoff.Config{BaseDelay: time.Second, Multiplier: 1.6, Jitter: 0.2, MaxDelay: 5 * time.Second},
+			MinConnectTimeout: 3 * time.Second,
+		}),
+		// On Linux, Timeout also bounds unacknowledged writes, so a silently
+		// dropped connection is replaced. java-tron refuses pings sent more
+		// often than every 5 minutes.
+		grpc.WithKeepaliveParams(keepalive.ClientParameters{Time: 6 * time.Minute, Timeout: 10 * time.Second}),
+	}
+	conns := make([]grpc.ClientConnInterface, len(f.GRPCNodes))
+	for i, entry := range f.GRPCNodes {
+		field := fmt.Sprintf("fallback.grpc_nodes[%d]", i)
+		addr, useTLS, err := f.node(entry)
+		if err != nil {
+			return nil, fmt.Errorf("gotron: config: %s: %w", field, err)
+		}
+		if conns[i], err = n.dial(addr, n.fallbackKey(addr, key, field), useTLS, opts...); err != nil {
+			return nil, err
+		}
+	}
+	pool := engine.NewNodePool(engine.NodePoolConfig{
+		Nodes: conns, Genesis: network.Genesis, Interval: f.GRPCNodeInterval, Logf: n.o.logf,
+	})
+	n.closers = append(n.closers, pool.Close)
+	return pool, nil
+}
+
 func (n *Node) upstreams() (engine.Upstreams, error) {
 	f := n.cfg.Fallback
 	u := engine.Upstreams{Full: n.o.full, Solidity: n.o.solidity, Storage: n.o.followerStorage, Logf: n.o.logf}
@@ -304,13 +344,18 @@ func (n *Node) upstreams() (engine.Upstreams, error) {
 	if err != nil {
 		return u, err
 	}
+	if u.Full == nil && len(f.GRPCNodes) > 0 {
+		if u.Full, err = n.dialNodes(key); err != nil {
+			return u, err
+		}
+	}
 	if u.Full == nil {
-		if u.Full, err = n.dial(f.GRPC, n.fallbackKey(f.GRPC, key, "fallback.grpc")); err != nil {
+		if u.Full, err = n.dial(f.GRPC, n.fallbackKey(f.GRPC, key, "fallback.grpc"), f.TLS); err != nil {
 			return u, err
 		}
 	}
 	if u.Solidity == nil {
-		if u.Solidity, err = n.dial(f.GRPCSolidity, n.fallbackKey(f.GRPCSolidity, key, "fallback.grpc_solidity")); err != nil {
+		if u.Solidity, err = n.dial(f.GRPCSolidity, n.fallbackKey(f.GRPCSolidity, key, "fallback.grpc_solidity"), f.TLS); err != nil {
 			return u, err
 		}
 	}
@@ -328,7 +373,7 @@ func (n *Node) witnessPolicy(fcfg *follower.Config, full api.WalletClient) (*fol
 		mode = WitnessSignerPolicy
 		if full == nil {
 			mode = WitnessRecoveredOnly
-			n.logf("follower: WARNING: block signers are not authenticated; set fallback.grpc or p2p.witness_mode")
+			n.logf("follower: WARNING: block signers are not authenticated; set fallback.grpc, fallback.grpc_nodes or p2p.witness_mode")
 		}
 	}
 	switch mode {

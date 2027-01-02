@@ -56,6 +56,12 @@ func (c *chainCheck) verify(ctx context.Context) error {
 	id, err := c.fetch(ctx)
 	if err != nil {
 		c.log.failed(ctx, c.method+" (chain check)", start, err)
+		if errors.Is(err, ErrChainMismatch) { // a NodePool's verdict
+			c.mu.Lock()
+			c.done, c.err = true, err
+			c.mu.Unlock()
+			return err
+		}
 		if e := ctx.Err(); e != nil {
 			return e
 		}

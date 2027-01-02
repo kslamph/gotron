@@ -225,7 +225,7 @@ func (n *Node) SubscribeLogs(ctx context.Context, filter LogFilter) (*LogSubscri
 	if n.isStopped() {
 		return nil, ErrStopped
 	}
-	if n.cfg.Mode == ModeFollower && n.o.full == nil && n.cfg.Fallback.GRPC == "" {
+	if n.cfg.Mode == ModeFollower && n.o.full == nil && !n.cfg.Fallback.hasFull() {
 		return nil, ErrUnsupportedInFollowerMode
 	}
 	return n.bus.SubscribeLogs(ctx, filter)

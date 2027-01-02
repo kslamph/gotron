@@ -159,10 +159,33 @@ is optional, but changes what a follower can do:
 | Missed blocks | Fetched by height from the upstream. | Fetched from peers. |
 | State and receipt queries | Forwarded upstream. | Unsupported. |
 
+Instead of one full node, `fallback.grpc_nodes` lists several in YAML (then
+leave `fallback.grpc` unset; the `-fallback-grpc` flag overrides the list):
+
+```yaml
+fallback:
+  grpc_nodes:
+    - fullnode-a.example:50051
+    - grpcs://fullnode-b.example:443 # TLS
+  grpc_node_interval: 350ms # default
+```
+
+`grpcs://` selects TLS and `grpc://` plaintext for one node; an entry without
+either follows `fallback.tls`.
+
+Each call goes to the node expected to answer first, from measured latency and
+the wait for its next permitted call, so near nodes carry the normal load and
+far ones the overflow. `grpc_node_interval` is the least time between two calls
+to one node; the default suits public nodes that allow 3 requests per second,
+so lower it for your own. The limit usually applies per client IP address:
+other clients behind the same address use it up too. Failed calls move to
+another node, unusually slow ones are repeated on an idle node, and nodes that
+keep failing, fall behind or serve another chain are left out.
+
 Further upstreams are set in YAML only: contract storage reads such as
 `eth_getStorageAt` need `fallback.jsonrpc`, a WalletSolidity upstream is
-`fallback.grpc_solidity`, and the gRPC upstreams use TLS only with
-`fallback.tls: true`. `fallback.api_key_env` names an environment variable
+`fallback.grpc_solidity`, and both single gRPC upstreams use TLS only
+with `fallback.tls: true`. `fallback.api_key_env` names an environment variable
 holding a TRON-PRO-API-KEY; it is sent only to a fallback upstream whose
 host is `trongrid.io` or a subdomain of it (each upstream is checked
 separately) and is withheld, with a startup log line naming the field, from

@@ -243,15 +243,71 @@ type P2PConfig struct {
 // FallbackConfig names java-tron upstreams for a follower. Each must serve
 // the followed chain; block 0 is checked before any data is used.
 type FallbackConfig struct {
-	GRPC         string `yaml:"grpc"`          // Wallet, host:port
+	GRPC string `yaml:"grpc"` // Wallet, host:port
+	// GRPCNodes lists several Wallet nodes to use instead of GRPC, each as
+	// grpcs://host:port (TLS), grpc://host:port (plaintext) or host:port
+	// (as TLS below says). Calls go to the node expected to answer first within its rate
+	// limit, and move to another when one fails.
+	GRPCNodes []string `yaml:"grpc_nodes"`
+	// GRPCNodeInterval is the least time between two calls to one of
+	// GRPCNodes; 0 means 350ms, which suits public nodes that allow 3
+	// requests per second. Lower it for nodes without such a limit.
+	GRPCNodeInterval time.Duration `yaml:"grpc_node_interval"`
+
 	GRPCSolidity string `yaml:"grpc_solidity"` // WalletSolidity, host:port
 	JSONRPC      string `yaml:"jsonrpc"`       // URL, for contract storage
-	TLS          bool   `yaml:"tls"`           // for the two gRPC upstreams
+	TLS          bool   `yaml:"tls"`           // for gRPC upstreams without a scheme
 	// APIKeyEnv names an environment variable holding a TRON-PRO-API-KEY.
 	// It is sent only to a fallback upstream whose host is trongrid.io or a
 	// subdomain of it, each upstream checked separately; for any other
 	// upstream the key is withheld and a startup log line names the field.
 	APIKeyEnv string `yaml:"api_key_env"`
+}
+
+// hasFull reports whether a Wallet upstream is configured.
+func (f FallbackConfig) hasFull() bool { return f.GRPC != "" || len(f.GRPCNodes) > 0 }
+
+// node splits an entry of GRPCNodes into its host:port and whether to use TLS.
+// Its error does not repeat the entry, which may embed a credential.
+func (f FallbackConfig) node(entry string) (addr string, useTLS bool, err error) {
+	addr, useTLS = entry, f.TLS
+	if scheme, rest, ok := strings.Cut(entry, "://"); ok {
+		switch strings.ToLower(scheme) {
+		case "grpcs":
+			useTLS = true
+		case "grpc":
+			useTLS = false
+		default:
+			return "", false, errors.New("want grpcs://, grpc:// or no scheme")
+		}
+		addr = rest
+	}
+	host, port, err := net.SplitHostPort(addr)
+	if err != nil || host == "" || port == "" || strings.ContainsAny(addr, "/@?#") {
+		return "", false, errors.New("want host:port")
+	}
+	return addr, useTLS, nil
+}
+
+func (f FallbackConfig) validate() error {
+	if f.GRPC != "" && len(f.GRPCNodes) > 0 {
+		return errors.New("fallback.grpc and fallback.grpc_nodes are both set; use one")
+	}
+	if f.GRPCNodeInterval < 0 {
+		return errors.New("negative fallback.grpc_node_interval")
+	}
+	seen := map[string]bool{}
+	for i, entry := range f.GRPCNodes {
+		addr, _, err := f.node(entry)
+		if err != nil {
+			return fmt.Errorf("fallback.grpc_nodes[%d]: %w", i, err)
+		}
+		if seen[addr] {
+			return fmt.Errorf("fallback.grpc_nodes[%d] is a duplicate", i)
+		}
+		seen[addr] = true
+	}
+	return nil
 }
 
 // DefaultConfig returns the defaults for mode. RPC addresses are left
@@ -385,11 +441,14 @@ func (c Config) validate(haveForkUpstream, haveTransport, haveFullUpstream bool)
 		if p.RecentBlocks < 0 || p.MaxBufferedBlocks < 0 || p.TxWorkers < 0 || p.TxQueue < 0 {
 			return bad("negative p2p.recent_blocks, max_buffered_blocks, tx_workers or tx_queue")
 		}
+		if err := c.Fallback.validate(); err != nil {
+			return bad("%v", err)
+		}
 		switch p.WitnessMode {
 		case WitnessAuto, WitnessRecoveredOnly, WitnessStrict:
 		case WitnessSignerPolicy:
-			if c.Fallback.GRPC == "" && !haveFullUpstream {
-				return bad("p2p.witness_mode signer_policy needs fallback.grpc")
+			if !c.Fallback.hasFull() && !haveFullUpstream {
+				return bad("p2p.witness_mode signer_policy needs fallback.grpc or fallback.grpc_nodes")
 			}
 		case WitnessAllowlist:
 			if _, err := c.witnessAllowlist(); err != nil {

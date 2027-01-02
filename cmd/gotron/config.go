@@ -137,7 +137,7 @@ func buildConfig(fs *flag.FlagSet, o *cliOptions) (gotron.Config, []devAccount, 
 		cfg.P2P.SeedNodes = splitSeeds(o.seed)
 	}
 	if has("fallback-grpc") {
-		cfg.Fallback.GRPC = o.fallbackGRPC
+		cfg.Fallback.GRPC, cfg.Fallback.GRPCNodes = o.fallbackGRPC, nil
 	}
 
 	accounts := applyDevPremine(&cfg)
